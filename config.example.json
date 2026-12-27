@@ -1,0 +1,46 @@
+{
+  "bot_name": "NHPing",
+  "bot_pubkey": "",
+  "observe_only": true,
+  "capture_mode": "all",
+  "log_rx_raw": true,
+  "log_adverts": true,
+  "log_other_channels": true,
+  "allowed_channels": ["#ping"],
+  "bridge": {
+    "command": "python3",
+    "script": "bridge/meshcore_bridge.py",
+    "mode": "serial",
+    "serial_port": "/dev/ttyUSB0",
+    "baud_rate": 115200,
+    "ble_address": "",
+    "tcp_address": ""
+  },
+  "safety": {
+    "triggers": ["ping", "ping?", "!ping", "test", "test?", "echo", "check", "radio check"],
+    "max_trigger_len": 32,
+    "max_reply_bytes": 135,
+    "max_sender_len": 14,
+    "max_response_hops": 6,
+    "jitter_min_ms": 1500,
+    "jitter_max_ms": 3500,
+    "dedup_window_sec": 15,
+    "sender_cooldown_sec": 60,
+    "channel_spacing_sec": 15,
+    "max_tx_per_10min": 6,
+    "max_tx_per_hour": 20
+  },
+  "storage": {
+    "data_dir": "data",
+    "flush_interval_sec": 900,
+    "flush_max_bytes": 262144,
+    "max_storage_mb": 64,
+    "retention_days": 30,
+    "summary_retention_days": 365
+  },
+  "api": {
+    "enabled": true,
+    "listen": "0.0.0.0:8090",
+    "bearer_token": ""
+  }
+}

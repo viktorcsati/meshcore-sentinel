@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Thin MeshCore companion stdio bridge powered by official meshcore_py.
+
+Streams normalized single-line NDJSON events to stdout and accepts JSON commands
+on stdin. All diagnostic logs go strictly to stderr.
+"""
+
+import argparse
+import asyncio
+import json
+import sys
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _log(msg: str) -> None:
+    print(f"[meshcore_bridge] {msg}", file=sys.stderr, flush=True)
+
+
+def _emit(event: Dict[str, Any]) -> None:
+    print(json.dumps(event, ensure_ascii=True, separators=(",", ":")), flush=True)
+
+
+def split_channel_text(raw_text: str) -> tuple[str, str]:
+    """Split 'SenderName: message body' into (sender, body)."""
+    if ":" in raw_text:
+        sender, body = raw_text.split(":", 1)
+        return sender.strip(), body.strip()
+    return "", raw_text.strip()
+
+
+def extract_path_hashes(raw_path: Any, hash_bytes: int = 2) -> List[str]:
+    """Convert raw path bytes/hex list into lowercase hex hop tokens."""
+    if not raw_path:
+        return []
+    if isinstance(raw_path, (bytes, bytearray)):
+        step = max(1, hash_bytes)
+        return [raw_path[i:i + step].hex() for i in range(0, len(raw_path), step)]
+    if isinstance(raw_path, str):
+        cleaned = raw_path.strip().lower().replace(":", "").replace(" ", "").replace(",", "")
+        step = max(2, hash_bytes * 2)
+        return [cleaned[i:i + step] for i in range(0, len(cleaned), step) if len(cleaned[i:i + step]) == step]
+    if isinstance(raw_path, list):
+        return [str(x).strip().lower() for x in raw_path if str(x).strip()]
+    return []
+
+
+def normalize_channel_msg(payload: Dict[str, Any], channel_map: Optional[Dict[int, str]] = None) -> Dict[str, Any]:
+    """Normalize a meshcore_py CHANNEL_MSG_RECV payload into our NDJSON schema."""
+    ch_idx = int(payload.get("channel_idx", 0))
+    ch_name = payload.get("channel_name") or (channel_map or {}).get(ch_idx, f"ch{ch_idx}")
+    raw_text = str(payload.get("text", ""))
+    sender = str(payload.get("sender", ""))
+    text = raw_text
+    if not sender:
+        sender, text = split_channel_text(raw_text)
+    return {
+        "type": "channel_msg",
+        "ts": str(payload.get("ts") or _utc_now()),
+        "channel_idx": ch_idx,
+        "channel_name": ch_name,
+        "sender": sender,
+        "sender_pubkey": str(payload.get("sender_pubkey", "") or payload.get("pubkey_prefix", "")),
+        "text": text,
+        "path_len": int(payload.get("path_len", 0) or 0),
+        "path_hashes": extract_path_hashes(payload.get("path")),
+        "snr": float(payload.get("SNR", payload.get("snr", 0.0)) or 0.0),
+        "rssi": int(payload.get("rssi", 0) or 0),
+    }
+
+
+def normalize_rx_log(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalize a meshcore_py RX_LOG_DATA payload into our NDJSON schema."""
+    raw_hex = str(payload.get("payload", payload.get("packet_hex", "")) or "")
+    return {
+        "type": "rx_log_data",
+        "ts": str(payload.get("ts") or _utc_now()),
+        "path_len": int(payload.get("path_len", 0) or 0),
+        "path_hashes": extract_path_hashes(payload.get("path")),
+        "snr": float(payload.get("SNR", payload.get("snr", 0.0)) or 0.0),
+        "rssi": int(payload.get("rssi", 0) or 0),
+        "packet_hex": raw_hex,
+        "packet_hash": str(payload.get("packet_hash", "")),
+    }
+
+
+def parse_outbound_command(line: str) -> Optional[Dict[str, Any]]:
+    """Validate an inbound command line from Go daemon stdin."""
+    data = json.loads(line)
+    if not isinstance(data, dict) or data.get("cmd") != "send_channel_msg":
+        return None
+    text = str(data.get("text", "")).strip()
+    if not text:
+        return None
+    return {"cmd": "send_channel_msg", "channel_idx": int(data.get("channel_idx", 0)), "text": text}
+
+
+async def _run_bridge(args: argparse.Namespace) -> int:
+    try:
+        from meshcore import MeshCore, EventType
+    except ImportError as exc:
+        _log(f"meshcore_py not installed ({exc}); install bridge/requirements.txt")
+        _emit({"type": "status", "ts": _utc_now(), "status": "missing_dependency"})
+        return 2
+
+    if args.serial:
+        mc = await MeshCore.create_serial(args.serial, baudrate=args.baud)
+    elif args.ble:
+        mc = await MeshCore.create_ble(args.ble)
+    elif args.tcp:
+        host, port_s = args.tcp.rsplit(":", 1)
+        mc = await MeshCore.create_tcp(host, int(port_s))
+    else:
+        _log("Specify one of --serial, --ble, or --tcp")
+        return 2
+
+    channel_map: Dict[int, str] = {}
+    self_info = getattr(mc, "self_info", {}) or {}
+    _emit({
+        "type": "self_info",
+        "ts": _utc_now(),
+        "bot_name": str(self_info.get("name", "")),
+        "bot_pubkey": str(self_info.get("public_key", "")),
+    })
+    _emit({"type": "status", "ts": _utc_now(), "status": "connected"})
+
+    def on_chan(event: Any) -> None:
+        _emit(normalize_channel_msg(getattr(event, "payload", {}) or {}, channel_map))
+
+    def on_rx(event: Any) -> None:
+        _emit(normalize_rx_log(getattr(event, "payload", {}) or {}))
+
+    mc.subscribe(EventType.CHANNEL_MSG_RECV, on_chan)
+    if hasattr(EventType, "RX_LOG_DATA"):
+        mc.subscribe(EventType.RX_LOG_DATA, on_rx)
+    await mc.start_auto_message_fetching()
+
+    loop = asyncio.get_running_loop()
+    try:
+        while True:
+            line = await loop.run_in_executor(None, sys.stdin.readline)
+            if not line:
+                break
+            try:
+                cmd = parse_outbound_command(line)
+                if cmd:
+                    await mc.commands.send_chan_msg(cmd["channel_idx"], cmd["text"])
+            except Exception as exc:
+                _log(f"command error: {exc}")
+    finally:
+        await mc.disconnect()
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="MeshCore companion NDJSON stdio bridge")
+    parser.add_argument("--serial", default="", help="USB serial port (e.g. /dev/ttyUSB0)")
+    parser.add_argument("--baud", type=int, default=115200, help="Serial baud rate")
+    parser.add_argument("--ble", default="", help="BLE device address or name")
+    parser.add_argument("--tcp", default="", help="TCP companion host:port")
+    args = parser.parse_args()
+    return asyncio.run(_run_bridge(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

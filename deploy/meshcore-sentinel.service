@@ -1,0 +1,19 @@
+[Unit]
+Description=MeshCore Sentinel (#ping auto-responder & RAM-buffered RF collector)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=meshcore
+Group=dialout
+WorkingDirectory=/opt/meshcore-sentinel
+ExecStart=/opt/meshcore-sentinel/bin/meshcore-sentinel -config /opt/meshcore-sentinel/config.json
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=15
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

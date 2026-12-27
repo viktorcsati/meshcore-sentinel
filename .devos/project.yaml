@@ -1,0 +1,5 @@
+slug: meshcore-sentinel
+name: MeshCore Sentinel
+language: go
+commands:
+  test: "go test -p 2 ./..."

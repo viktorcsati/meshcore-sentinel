@@ -1,0 +1,109 @@
+package protocol
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+)
+
+const (
+	// SchemaVersion marks the portable NDJSON record schema version.
+	SchemaVersion = 1
+
+	EventChannelMsg = "channel_msg"
+	EventRXLogData  = "rx_log_data"
+	EventAdvert     = "advert"
+	EventSelfInfo   = "self_info"
+	EventStatus     = "status"
+
+	CmdSendChannelMsg = "send_channel_msg"
+
+	DecisionReplied            = "replied"
+	DecisionDryRun             = "dry_run"
+	DecisionSuppressedCooldown = "suppressed_cooldown"
+	DecisionSuppressedLoop     = "suppressed_loop"
+	DecisionIgnored            = "ignored"
+)
+
+// InboundEvent is one normalized NDJSON event emitted by meshcore_bridge.py.
+type InboundEvent struct {
+	Type         string   `json:"type"`
+	Timestamp    string   `json:"ts"`
+	ChannelIdx   int      `json:"channel_idx,omitempty"`
+	ChannelName  string   `json:"channel_name,omitempty"`
+	Sender       string   `json:"sender,omitempty"`
+	SenderPubKey string   `json:"sender_pubkey,omitempty"`
+	Text         string   `json:"text,omitempty"`
+	PathLen      int      `json:"path_len,omitempty"`
+	PathHashes   []string `json:"path_hashes,omitempty"`
+	SNR          float64  `json:"snr,omitempty"`
+	RSSI         int      `json:"rssi,omitempty"`
+	PacketHex    string   `json:"packet_hex,omitempty"`
+	PacketHash   string   `json:"packet_hash,omitempty"`
+	BotName      string   `json:"bot_name,omitempty"`
+	BotPubKey    string   `json:"bot_pubkey,omitempty"`
+	Status       string   `json:"status,omitempty"`
+}
+
+// OutboundCommand is one NDJSON command written to meshcore_bridge.py stdin.
+type OutboundCommand struct {
+	Cmd        string `json:"cmd"`
+	ChannelIdx int    `json:"channel_idx"`
+	Text       string `json:"text"`
+}
+
+// RecordedEvent is the portable NDJSON row written to data/events/YYYY-MM-DD.jsonl.
+type RecordedEvent struct {
+	SchemaVersion  int          `json:"schema_version"`
+	RecordedAt     string       `json:"recorded_at"`
+	Event          InboundEvent `json:"event"`
+	Hops           int          `json:"hops,omitempty"`
+	PathHashes     []string     `json:"path_hashes,omitempty"`
+	SNR            float64      `json:"snr,omitempty"`
+	RSSI           int          `json:"rssi,omitempty"`
+	Decision       string       `json:"decision,omitempty"`
+	ReplyText      string       `json:"reply_text,omitempty"`
+	SuppressReason string       `json:"suppress_reason,omitempty"`
+}
+
+// DecodeInbound parses one NDJSON line into an InboundEvent.
+func DecodeInbound(line []byte) (InboundEvent, error) {
+	var ev InboundEvent
+	err := json.Unmarshal(line, &ev)
+	if ev.Timestamp == "" {
+		ev.Timestamp = time.Now().UTC().Format(time.RFC3339)
+	}
+	return ev, err
+}
+
+// EncodeCommand serializes an OutboundCommand as compact single-line JSON.
+func EncodeCommand(cmd OutboundCommand) ([]byte, error) {
+	return json.Marshal(cmd)
+}
+
+// SanitizeASCII keeps printable 7-bit ASCII (0x20..0x7E), collapses whitespace,
+// and truncates to at most maxLen bytes. Zero emojis or multi-byte characters remain.
+func SanitizeASCII(s string, maxLen int) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	lastSpace := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch >= 0x20 && ch <= 0x7e {
+			if ch == ' ' || ch == '\t' {
+				if b.Len() > 0 && !lastSpace {
+					b.WriteByte(' ')
+					lastSpace = true
+				}
+				continue
+			}
+			b.WriteByte(ch)
+			lastSpace = false
+		}
+	}
+	out := strings.TrimSpace(b.String())
+	if maxLen > 0 && len(out) > maxLen {
+		out = strings.TrimSpace(out[:maxLen])
+	}
+	return out
+}

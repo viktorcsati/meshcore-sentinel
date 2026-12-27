@@ -1,0 +1,8 @@
+data/
+.venv/
+bin/
+config.json
+*.log
+__pycache__/
+*.pyc
+.pytest_cache/
