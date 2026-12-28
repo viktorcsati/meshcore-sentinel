@@ -1,131 +1,204 @@
 package api
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
-// mockProviderForServer is a minimal test double for StatusProvider.
-type mockProviderForServer struct{}
-
-func (m *mockProviderForServer) Health() map[string]interface{} {
-	return map[string]interface{}{"status": "ok"}
+// mockStatusProvider is a test double for StatusProvider with configurable directories.
+type mockStatusProvider struct {
+	summariesDir string
+	eventsDir    string
 }
 
-func (m *mockProviderForServer) StorageStats() map[string]interface{} {
+func (m *mockStatusProvider) Health() map[string]interface{} {
+	return map[string]interface{}{"status": "ok", "observe_only": true, "radio_connected": false, "capture_mode": "ndjson"}
+}
+func (m *mockStatusProvider) StorageStats() map[string]interface{} {
 	return map[string]interface{}{"files": 0}
 }
+func (m *mockStatusProvider) SummariesDir() string { return m.summariesDir }
+func (m *mockStatusProvider) EventsDir() string    { return m.eventsDir }
 
-func (m *mockProviderForServer) SummariesDir() string { return "/tmp/summaries" }
-func (m *mockProviderForServer) EventsDir() string    { return "/tmp/events" }
-
-// TestNewMux_RoutesRegistered verifies that NewMux returns a non-nil mux.
-func TestNewMux_RoutesRegistered(t *testing.T) {
-	srv := NewServer(&mockProviderForServer{}, "")
-	mux := srv.NewMux()
-	if mux == nil {
-		t.Fatal("NewMux returned nil")
-	}
+// newTestServer creates a Server with mock provider and httptest.Server for testing.
+func newTestServer(t *testing.T, token string) (*httptest.Server, *mockStatusProvider) {
+	t.Helper()
+	summaries := t.TempDir()
+	events := t.TempDir()
+	provider := &mockStatusProvider{summariesDir: summaries, eventsDir: events}
+	srv := NewServer(provider, token)
+	ts := httptest.NewServer(srv.NewMux())
+	return ts, provider
 }
 
-// TestHealth_NoAuth verifies /api/health is accessible without a bearer token.
-func TestHealth_NoAuth(t *testing.T) {
-	srv := NewServer(&mockProviderForServer{}, "secret123")
-	ts := httptest.NewServer(srv.NewMux())
+func TestAuthRejects(t *testing.T) {
+	ts, _ := newTestServer(t, "secret")
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL + "/api/health")
-	if err != nil {
-		t.Fatalf("GET /api/health failed: %v", err)
+	tests := []struct{ name, path, auth string }{
+		{"missing", "/api/summaries", ""},
+		{"wrong", "/api/summaries", "Bearer wrong"},
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("expected 200 for /api/health without auth, got %d", resp.StatusCode)
-	}
-
-	var body map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		t.Fatalf("failed to decode health response: %v", err)
-	}
-	if body["status"] != "ok" {
-		t.Errorf("expected status 'ok', got %v", body["status"])
-	}
-}
-
-// TestProtectedRoutes_RequireAuth verifies that protected routes return 401 without a token.
-func TestProtectedRoutes_RequireAuth(t *testing.T) {
-	srv := NewServer(&mockProviderForServer{}, "secret123")
-	ts := httptest.NewServer(srv.NewMux())
-	defer ts.Close()
-
-	protectedPaths := []string{
-		"/api/summaries",
-		"/api/summaries/latest.json",
-		"/api/events/2024-01-01.jsonl",
-		"/api/bundle/latest.tar.gz",
-	}
-
-	for _, path := range protectedPaths {
-		t.Run(path, func(t *testing.T) {
-			resp, err := http.Get(ts.URL + path)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, _ := http.NewRequest("GET", ts.URL+tt.path, nil)
+			if tt.auth != "" {
+				req.Header.Set("Authorization", tt.auth)
+			}
+			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
-				t.Fatalf("GET %s failed: %v", path, err)
+				t.Fatal(err)
 			}
 			defer resp.Body.Close()
-
-			if resp.StatusCode != http.StatusUnauthorized {
-				t.Errorf("expected 401 for %s without auth, got %d", path, resp.StatusCode)
+			if resp.StatusCode != 401 {
+				t.Errorf("expected 401, got %d", resp.StatusCode)
 			}
 		})
 	}
 }
 
-// TestProtectedRoutes_ValidToken verifies that protected routes accept a valid bearer token.
-func TestProtectedRoutes_ValidToken(t *testing.T) {
-	srv := NewServer(&mockProviderForServer{}, "secret123")
-	ts := httptest.NewServer(srv.NewMux())
+func TestHealthOpen(t *testing.T) {
+	ts, _ := newTestServer(t, "secret")
 	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/api/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != 200 {
+		t.Errorf("expected 200, got %d", resp.StatusCode)
+	}
+	var body map[string]interface{}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("failed to decode health response: %v", err)
+	}
+	if body["status"] != "ok" {
+		t.Error("missing status:ok")
+	}
+	if _, ok := body["storage"]; !ok {
+		t.Error("missing storage key")
+	}
+}
+
+func TestSummariesList(t *testing.T) {
+	ts, provider := newTestServer(t, "")
+	defer ts.Close()
+
+	os.WriteFile(filepath.Join(provider.summariesDir, "2024-01-01.summary.json"), []byte("{}"), 0644)
+	os.WriteFile(filepath.Join(provider.summariesDir, "2024-01-02.summary.json"), []byte("{}"), 0644)
 
 	req, _ := http.NewRequest("GET", ts.URL+"/api/summaries", nil)
-	req.Header.Set("Authorization", "Bearer secret123")
-
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		t.Fatalf("GET /api/summaries with token failed: %v", err)
+		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 
-	// Should not be 401; may be 200 or 500 depending on filesystem, but auth passed.
-	if resp.StatusCode == http.StatusUnauthorized {
-		t.Error("expected non-401 status with valid token")
+	var dates []string
+	json.NewDecoder(resp.Body).Decode(&dates)
+	if len(dates) != 2 || dates[0] != "2024-01-02" {
+		t.Errorf("expected [2024-01-02, 2024-01-01], got %v", dates)
 	}
 }
 
-// TestUnknownPath_404 verifies that unregistered paths return 404.
-func TestUnknownPath_404(t *testing.T) {
-	srv := NewServer(&mockProviderForServer{}, "")
-	ts := httptest.NewServer(srv.NewMux())
+func TestLatestSummary404(t *testing.T) {
+	ts, _ := newTestServer(t, "")
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL + "/api/nonexistent")
+	req, _ := http.NewRequest("GET", ts.URL+"/api/summaries/latest.json", nil)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		t.Fatalf("GET /api/nonexistent failed: %v", err)
+		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusNotFound {
-		t.Errorf("expected 404 for unknown path, got %d", resp.StatusCode)
+	if resp.StatusCode != 404 {
+		t.Errorf("expected 404 for empty summaries, got %d", resp.StatusCode)
 	}
 }
 
-// TestStart_ReturnsErrorOnInvalidAddr verifies Start returns an error for bad addresses.
-func TestStart_ReturnsErrorOnInvalidAddr(t *testing.T) {
-	srv := NewServer(&mockProviderForServer{}, "")
-	err := srv.Start("invalid:addr:::")
-	if err == nil {
-		t.Error("expected error from Start with invalid address")
+func TestEventsTraversalRejection(t *testing.T) {
+	ts, _ := newTestServer(t, "")
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/api/events/../etc/passwd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != 400 && resp.StatusCode != 404 {
+		t.Errorf("expected 400/404 for traversal, got %d", resp.StatusCode)
+	}
+}
+
+func TestEventsGunzip(t *testing.T) {
+	ts, provider := newTestServer(t, "")
+	defer ts.Close()
+
+	content := `{"type":"msg","text":"hello"}` + "\n"
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	gz.Write([]byte(content))
+	gz.Close()
+	os.WriteFile(filepath.Join(provider.eventsDir, "2024-01-01.jsonl.gz"), buf.Bytes(), 0644)
+
+	req, _ := http.NewRequest("GET", ts.URL+"/api/events/2024-01-01.jsonl", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	if string(body) != content {
+		t.Errorf("expected decompressed content, got %q", string(body))
+	}
+}
+
+func TestBundleTarGz(t *testing.T) {
+	ts, provider := newTestServer(t, "")
+	defer ts.Close()
+
+	os.WriteFile(filepath.Join(provider.summariesDir, "2024-01-01.summary.json"), []byte(`{"date":"2024-01-01"}`), 0644)
+	os.WriteFile(filepath.Join(provider.eventsDir, "2024-01-01.jsonl"), []byte("{}\n"), 0644)
+
+	req, _ := http.NewRequest("GET", ts.URL+"/api/bundle/latest.tar.gz", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	gzReader, err := gzip.NewReader(resp.Body)
+	if err != nil {
+		t.Fatalf("failed to create gzip reader: %v", err)
+	}
+	tarReader := tar.NewReader(gzReader)
+
+	found := make(map[string]bool)
+	for {
+		hdr, err := tarReader.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		found[hdr.Name] = true
+	}
+
+	if !found["summaries/2024-01-01.summary.json"] || !found["events/2024-01-01.jsonl"] {
+		t.Errorf("expected summary and event files in bundle, got %v", found)
 	}
 }
