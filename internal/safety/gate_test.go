@@ -256,6 +256,7 @@ func TestEvaluate_TXCaps_Cooldown(t *testing.T) {
 
 func TestEvaluate_ObserveOnly_DryRun(t *testing.T) {
 	cfg := config.Default().Safety
+	cfg.ObserveOnly = true // Explicitly set for this test
 	gate := NewGate(cfg, nil)
 
 	event := protocol.InboundEvent{

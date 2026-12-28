@@ -134,11 +134,11 @@ func (g *Gate) Evaluate(event protocol.InboundEvent) string {
 	g.txLog = append(g.txLog, now)
 
 	// Check 11: ObserveOnly final decision (LAST check per mentor guidance)
-	if g.cfg.MaxTriggerLen > 0 && strings.TrimSpace(event.Text) == "#ping" {
-		return protocol.DecisionReplied
+	if g.cfg.ObserveOnly {
+		return protocol.DecisionDryRun
 	}
 
-	return protocol.DecisionDryRun
+	return protocol.DecisionReplied
 }
 
 // pruneTxLog evicts entries older than 1 hour from txLog slice.
