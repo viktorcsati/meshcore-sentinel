@@ -1,0 +1,143 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/viktorcsati/meshcore-sentinel/internal/config"
+	"github.com/viktorcsati/meshcore-sentinel/internal/correlator"
+	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
+	"github.com/viktorcsati/meshcore-sentinel/internal/responder"
+)
+
+// NewRunner creates a Runner wired via buildRunner helper.
+func NewRunner(cfg config.Config) (*Runner, error) {
+	return buildRunner(cfg)
+}
+
+// Run blocks until ctx is cancelled, processing events from transport.Events().
+func (r *Runner) Run(ctx context.Context) error {
+	events := r.transport.Events()
+	for {
+		select {
+		case <-ctx.Done():
+			r.shutdown(context.Background())
+			return nil
+		case ev, ok := <-events:
+			if !ok {
+				r.shutdown(context.Background())
+				return nil
+			}
+			r.handleEvent(ev)
+		}
+	}
+}
+
+// handleEvent dispatches based on event type.
+func (r *Runner) handleEvent(ev protocol.InboundEvent) {
+	switch ev.Type {
+	case protocol.EventSelfInfo:
+		r.handleSelfInfo(ev)
+	case protocol.EventRXLogData:
+		r.correlator.AddRXLog(ev)
+		r.recordRXLog(ev)
+	case protocol.EventChannelMsg:
+		r.handleChannelMsg(ev)
+	default:
+		rec := r.makeRecordedEvent(ev, nil, "", "")
+		r.recordEvent(rec)
+	}
+}
+
+// handleSelfInfo updates gate bot identity and records the event.
+func (r *Runner) handleSelfInfo(ev protocol.InboundEvent) {
+	r.gate.SetBotIdentity(ev.BotName, ev.BotPubKey)
+	r.selfInfoReceived = true
+	rec := r.makeRecordedEvent(ev, nil, "", "")
+	r.recordEvent(rec)
+}
+
+// handleChannelMsg dispatches through registry, evaluates safety gate, records decision, and sends TX reply if appropriate.
+func (r *Runner) handleChannelMsg(ev protocol.InboundEvent) {
+	match := r.correlator.Match(ev)
+
+	ctx := responder.Context{
+		Event:      ev,
+		PathHashes: nil,
+		Hops:       0,
+		SNR:        0,
+		RSSI:       0,
+		BotName:    r.cfg.BotName,
+		BotPubKey:  r.cfg.BotPubKey,
+	}
+	if match != nil && match.Matched {
+		ctx.PathHashes = match.PathHashes
+		ctx.Hops = match.Hops
+		ctx.SNR = match.SNR
+		ctx.RSSI = match.RSSI
+	}
+
+	reply, matched := r.registry.Dispatch(ctx)
+	decision := r.gate.Evaluate(ev)
+
+	rec := r.makeRecordedEvent(ev, match, decision, "")
+	if matched {
+		rec.ReplyText = reply.Text
+	}
+	r.recordEvent(rec)
+
+	if decision == protocol.DecisionReplied && !r.cfg.ObserveOnly && matched {
+		r.sendTX(reply)
+	}
+}
+
+// sendTX applies jitter and sends the reply via transport.
+func (r *Runner) sendTX(reply responder.Reply) {
+	jitter := r.jitter()
+	if jitter > 0 {
+		r.sleepFunc(jitter)
+	}
+	cmd := protocol.OutboundCommand{
+		Cmd:        protocol.CmdSendChannelMsg,
+		ChannelIdx: reply.ChannelIdx,
+		Text:       reply.Text,
+	}
+	err := r.transport.Send(context.Background(), cmd)
+	if err != nil {
+		fmt.Printf("TX send error: %v\n", err)
+	}
+}
+
+// recordRXLog records an RX log event to collector.
+func (r *Runner) recordRXLog(ev protocol.InboundEvent) {
+	rec := r.makeRecordedEvent(ev, nil, "", "")
+	r.recordEvent(rec)
+}
+
+// makeRecordedEvent builds a RecordedEvent from inbound event and optional correlation/decision/reply.
+func (r *Runner) makeRecordedEvent(ev protocol.InboundEvent, match *correlator.CorrelationResult, decision, replyText string) protocol.RecordedEvent {
+	rec := protocol.RecordedEvent{
+		SchemaVersion: protocol.SchemaVersion,
+		RecordedAt:    time.Now().UTC().Format(time.RFC3339),
+		Event:         ev,
+		Hops:          0,
+		PathHashes:    nil,
+		SNR:           0,
+		RSSI:          0,
+		Decision:      decision,
+		ReplyText:     replyText,
+	}
+	if match != nil && match.Matched {
+		rec.Hops = match.Hops
+		rec.PathHashes = match.PathHashes
+		rec.SNR = match.SNR
+		rec.RSSI = match.RSSI
+	} else if ev.Type == protocol.EventChannelMsg {
+		rec.Hops = ev.PathLen
+		rec.PathHashes = ev.PathHashes
+		rec.SNR = ev.SNR
+		rec.RSSI = ev.RSSI
+	}
+	return rec
+}
