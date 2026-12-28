@@ -231,7 +231,9 @@ func (rm *RetentionManager) cleanSummaries() error {
 
 	for _, entry := range entries {
 		name := entry.Name()
-		if !strings.HasPrefix(name, "summary") || !strings.HasSuffix(name, ".json") {
+		isSummary := strings.HasSuffix(name, ".summary.json") ||
+			(strings.HasPrefix(name, "summary") && strings.HasSuffix(name, ".json"))
+		if !isSummary {
 			continue
 		}
 

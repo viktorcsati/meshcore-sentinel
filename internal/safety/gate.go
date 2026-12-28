@@ -9,146 +9,153 @@ import (
 	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
 )
 
-// Gate enforces INV-2 (anti-loop), INV-3 (rate-limiting), and INV-5 (trigger matching).
+var antiLoopMarkers = []string{"pong", "ack", "snr", "rssi", "dbm", "hops", "direct", "|", "->", ">", "@"}
+
+// Gate enforces INV-2 (observe-only), INV-3 (allowlist/trigger/anti-loop) and INV-5 (rate limits).
 type Gate struct {
-	cfg      config.SafetyConfig
-	clock    func() time.Time
-	mu       sync.Mutex
-	dedup    map[string]time.Time
-	senders  map[string]time.Time
-	channels map[string]time.Time
-	txLog    []time.Time
+	cfg             config.SafetyConfig
+	allowedChannels []string
+	observeOnly     bool
+	botName         string
+	botPubKey       string
+	clock           func() time.Time
+	mu              sync.Mutex
+	dedup           map[string]time.Time
+	senders         map[string]time.Time
+	channels        map[string]time.Time
+	txLog           []time.Time
 }
 
-// NewGate creates a safety gate with injectable clock for deterministic testing.
-func NewGate(cfg config.SafetyConfig, clock func() time.Time) *Gate {
+// NewGate creates a safety gate from the full config with an injectable clock for deterministic tests.
+func NewGate(cfg config.Config, clock func() time.Time) *Gate {
 	if clock == nil {
 		clock = time.Now
 	}
+	allowed := cfg.AllowedChannels
+	if len(allowed) == 0 {
+		allowed = []string{"#ping"}
+	}
 	return &Gate{
-		cfg:      cfg,
-		clock:    clock,
-		dedup:    make(map[string]time.Time),
-		senders:  make(map[string]time.Time),
-		channels: make(map[string]time.Time),
-		txLog:    make([]time.Time, 0),
+		cfg:             cfg.Safety,
+		allowedChannels: allowed,
+		observeOnly:     cfg.ObserveOnly,
+		botName:         cfg.BotName,
+		botPubKey:       cfg.BotPubKey,
+		clock:           clock,
+		dedup:           make(map[string]time.Time),
+		senders:         make(map[string]time.Time),
+		channels:        make(map[string]time.Time),
 	}
 }
 
-// Evaluate applies safety checks in order and returns a decision string.
+func sameID(a, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	return a != "" && strings.EqualFold(a, b)
+}
+
+func (g *Gate) channelAllowed(name string) bool {
+	for _, c := range g.allowedChannels {
+		if sameID(c, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *Gate) isSelf(ev protocol.InboundEvent) bool {
+	return sameID(ev.Sender, ev.BotName) || sameID(ev.Sender, g.botName) ||
+		sameID(ev.SenderPubKey, ev.BotPubKey) || sameID(ev.SenderPubKey, g.botPubKey)
+}
+
+func hasLoopMarker(text string) bool {
+	low := strings.ToLower(text)
+	for _, m := range antiLoopMarkers {
+		if strings.Contains(low, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// MatchTrigger reports whether text is exactly a configured trigger (case-insensitive, optional trailing ?!.).
+func MatchTrigger(text string, triggers []string, maxLen int) bool {
+	t := strings.TrimSpace(text)
+	if t == "" || (maxLen > 0 && len(t) > maxLen) {
+		return false
+	}
+	stripped := strings.TrimSpace(strings.TrimRight(t, "?!."))
+	for _, trig := range triggers {
+		tr := strings.TrimSpace(trig)
+		if strings.EqualFold(t, tr) || (stripped != "" && strings.EqualFold(stripped, strings.TrimRight(tr, "?!."))) {
+			return true
+		}
+	}
+	return false
+}
+
+// Evaluate applies the ordered safety checks and returns a decision string.
 func (g *Gate) Evaluate(event protocol.InboundEvent) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-
 	now := g.clock()
 
-	// Check 1: Only process channel_msg events
-	if event.Type != protocol.EventChannelMsg {
+	if event.Type != protocol.EventChannelMsg || !g.channelAllowed(event.ChannelName) {
 		return protocol.DecisionIgnored
 	}
-
-	// Check 2: Self-ignore (case-insensitive, non-empty)
-	if strings.TrimSpace(event.BotName) != "" && strings.EqualFold(strings.TrimSpace(event.Sender), strings.TrimSpace(event.BotName)) {
+	if g.isSelf(event) || hasLoopMarker(event.Text) {
 		return protocol.DecisionSuppressedLoop
 	}
-	if strings.TrimSpace(event.BotPubKey) != "" && strings.EqualFold(strings.TrimSpace(event.SenderPubKey), strings.TrimSpace(event.BotPubKey)) {
-		return protocol.DecisionSuppressedLoop
-	}
-
-	// Check 3: Anti-loop markers in lowercase text
-	textLower := strings.ToLower(event.Text)
-	markers := []string{"pong", "ack", "snr", "rssi", "dbm", "hops", "direct", "|", "->", ">", "@"}
-	for _, marker := range markers {
-		if strings.Contains(textLower, marker) {
-			return protocol.DecisionSuppressedLoop
-		}
-	}
-
-	// Check 4: Trigger matching (exact after trim, len<=MaxTriggerLen)
-	triggerText := strings.TrimSpace(event.Text)
-	matched := false
-	for _, trigger := range g.cfg.Triggers {
-		if len(triggerText) <= g.cfg.MaxTriggerLen && strings.EqualFold(triggerText, trigger) {
-			matched = true
-			break
-		}
-	}
-	if !matched {
+	if !MatchTrigger(event.Text, g.cfg.Triggers, g.cfg.MaxTriggerLen) {
 		return protocol.DecisionIgnored
 	}
-
-	// Check 5: Path length check
 	if event.PathLen > g.cfg.MaxResponseHops {
 		return protocol.DecisionIgnored
 	}
 
-	// Check 6: Dedup window (15s default) via PacketHash or fallback key
 	dedupKey := event.PacketHash
 	if dedupKey == "" {
 		dedupKey = event.ChannelName + "|" + event.Sender + "|" + event.Text
 	}
-	if lastTime, exists := g.dedup[dedupKey]; exists {
-		if now.Sub(lastTime) < time.Duration(g.cfg.DedupWindowSec)*time.Second {
-			return protocol.DecisionSuppressedCooldown
-		}
-	}
-
-	// Check 7: Per-sender cooldown (60s default)
 	senderKey := event.Sender + "|" + event.SenderPubKey
-	if lastTime, exists := g.senders[senderKey]; exists {
-		if now.Sub(lastTime) < time.Duration(g.cfg.SenderCooldownSec)*time.Second {
-			return protocol.DecisionSuppressedCooldown
-		}
-	}
-
-	// Check 8: Per-channel spacing (15s default)
 	channelKey := event.ChannelName
-	if lastTime, exists := g.channels[channelKey]; exists {
-		if now.Sub(lastTime) < time.Duration(g.cfg.ChannelSpacingSec)*time.Second {
-			return protocol.DecisionSuppressedCooldown
-		}
-	}
-
-	// Check 9: Rolling TX caps (prune first)
-	g.pruneTxLog(now)
-	txCount10Min := 0
-	txCountHour := 0
-	cutoff10Min := now.Add(-10 * time.Minute)
-	cutoffHour := now.Add(-1 * time.Hour)
-	for _, txTime := range g.txLog {
-		if txTime.After(cutoff10Min) {
-			txCount10Min++
-		}
-		if txTime.After(cutoffHour) {
-			txCountHour++
-		}
-	}
-	if txCount10Min >= g.cfg.MaxTXPer10Min || txCountHour >= g.cfg.MaxTXPerHour {
+	if g.recent(g.dedup, dedupKey, now, g.cfg.DedupWindowSec) ||
+		g.recent(g.senders, senderKey, now, g.cfg.SenderCooldownSec) ||
+		g.recent(g.channels, channelKey, now, g.cfg.ChannelSpacingSec) ||
+		g.overTxCaps(now) {
 		return protocol.DecisionSuppressedCooldown
 	}
 
-	// Check 10: Record state for future evaluations
 	g.dedup[dedupKey] = now
 	g.senders[senderKey] = now
 	g.channels[channelKey] = now
 	g.txLog = append(g.txLog, now)
 
-	// Check 11: ObserveOnly final decision (LAST check per mentor guidance)
-	if g.cfg.ObserveOnly {
+	if g.observeOnly {
 		return protocol.DecisionDryRun
 	}
-
 	return protocol.DecisionReplied
 }
 
-// pruneTxLog evicts entries older than 1 hour from txLog slice.
-func (g *Gate) pruneTxLog(now time.Time) {
-	cutoff := now.Add(-1 * time.Hour)
-	newLog := make([]time.Time, 0, len(g.txLog))
+func (g *Gate) recent(m map[string]time.Time, key string, now time.Time, windowSec int) bool {
+	last, ok := m[key]
+	return ok && now.Sub(last) < time.Duration(windowSec)*time.Second
+}
+
+func (g *Gate) overTxCaps(now time.Time) bool {
+	cutoffHour := now.Add(-time.Hour)
+	cutoff10 := now.Add(-10 * time.Minute)
+	kept := g.txLog[:0]
+	n10, nHour := 0, 0
 	for _, t := range g.txLog {
-		if t.After(cutoff) {
-			newLog = append(newLog, t)
+		if !t.After(cutoffHour) {
+			continue
+		}
+		kept = append(kept, t)
+		nHour++
+		if t.After(cutoff10) {
+			n10++
 		}
 	}
-	g.txLog = newLog
+	g.txLog = kept
+	return n10 >= g.cfg.MaxTXPer10Min || nHour >= g.cfg.MaxTXPerHour
 }

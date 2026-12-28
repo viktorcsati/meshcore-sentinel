@@ -3,14 +3,17 @@ package responder
 import (
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
 )
 
-// PingConfig controls the #ping handler behavior.
+// PingConfig controls the ping handler behavior.
 type PingConfig struct {
-	MaxReplyBytes int // Maximum reply length in bytes (default 135).
-	MaxSenderLen  int // Maximum sender name length after sanitization (default 14).
+	MaxReplyBytes int      // Maximum reply length in bytes (default 135).
+	MaxSenderLen  int      // Maximum sender name length after sanitization (default 14).
+	Triggers      []string // Exact short triggers (INV-3), never substring-matched.
+	MaxTriggerLen int      // Maximum trimmed trigger text length (default 32).
 }
 
 // DefaultPingConfig returns a safe default configuration for the ping handler.
@@ -18,109 +21,111 @@ func DefaultPingConfig() PingConfig {
 	return PingConfig{
 		MaxReplyBytes: 135,
 		MaxSenderLen:  14,
+		Triggers:      []string{"ping", "ping?", "!ping", "test", "test?", "echo", "check", "radio check"},
+		MaxTriggerLen: 32,
 	}
 }
 
-// PingHandler responds to #ping triggers with deterministic ASCII pong messages.
+// PingHandler responds to ping triggers with deterministic ASCII pong messages.
 type PingHandler struct {
 	cfg PingConfig
 }
 
-// NewPingHandler creates a ping handler with the given configuration.
+// NewPingHandler creates a ping handler, filling in defaults for zero-valued fields.
 func NewPingHandler(cfg PingConfig) *PingHandler {
+	def := DefaultPingConfig()
+	if len(cfg.Triggers) == 0 {
+		cfg.Triggers = def.Triggers
+	}
+	if cfg.MaxTriggerLen <= 0 {
+		cfg.MaxTriggerLen = def.MaxTriggerLen
+	}
 	return &PingHandler{cfg: cfg}
 }
 
 // Name returns the handler identifier for registry dispatch.
-func (h *PingHandler) Name() string {
-	return "ping"
+func (h *PingHandler) Name() string { return "ping" }
+
+func (h *PingHandler) matches(text string) bool {
+	t := strings.TrimSpace(text)
+	if t == "" || len(t) > h.cfg.MaxTriggerLen {
+		return false
+	}
+	stripped := strings.TrimSpace(strings.TrimRight(t, "?!."))
+	for _, trig := range h.cfg.Triggers {
+		tr := strings.TrimSpace(trig)
+		if strings.EqualFold(t, tr) || (stripped != "" && strings.EqualFold(stripped, strings.TrimRight(tr, "?!."))) {
+			return true
+		}
+	}
+	return false
 }
 
-// Handle processes inbound events and generates a pong reply if triggered.
-// Returns false if the event does not contain '#ping' trigger.
+// Handle generates a pong reply when the message text is exactly one of the configured triggers.
 func (h *PingHandler) Handle(ctx Context) (Reply, bool) {
-	// Check for ping trigger in event text.
-	if !strings.Contains(ctx.Event.Text, "#ping") {
+	if !h.matches(ctx.Event.Text) {
 		return Reply{}, false
 	}
-
-	// Sanitize sender name to ensure pure ASCII and enforce length limit.
 	sender := protocol.SanitizeASCII(ctx.Event.Sender, h.cfg.MaxSenderLen)
-
-	// Format hop count and path information.
-	hopStr := formatPath(ctx.Hops, ctx.PathHashes)
-
-	// Format SNR with one decimal place using strconv.FormatFloat.
-	snrStr := formatSNR(ctx.SNR)
-
-	// Assemble the reply message.
-	replyText := "Pong @" + sender + " | " + strconv.Itoa(ctx.Hops) + "h " + hopStr + " | SNR " + snrStr + "dB RSSI " + strconv.Itoa(ctx.RSSI)
-
-	// Enforce byte limit by progressively truncating components.
-	replyText = enforceByteLimit(replyText, h.cfg.MaxReplyBytes)
-
+	reply := "Pong @" + sender + " | " + strconv.Itoa(ctx.Hops) + "h " + formatPath(ctx.Hops, ctx.PathHashes) +
+		" | SNR " + strconv.FormatFloat(ctx.SNR, 'f', 1, 64) + "dB RSSI " + strconv.Itoa(ctx.RSSI)
 	return Reply{
 		ChannelIdx:  ctx.Event.ChannelIdx,
-		Text:        replyText,
+		Text:        enforceByteLimit(reply, h.cfg.MaxReplyBytes),
 		HandlerName: "ping",
 	}, true
 }
 
-// formatPath generates a human-readable path representation based on hop count.
-// 0 hops → 'direct', 1-5 hops → join all with '>', 6+ hops → first + '..' + last3 joined with '>'.
+// hop2B normalizes a hop hash to a lowercase 2-byte (4 hex char) prefix.
+func hop2B(h string) string {
+	h = strings.Map(func(r rune) rune {
+		if r > unicode.MaxASCII || unicode.IsSpace(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, h)
+	if len(h) > 4 {
+		h = h[:4]
+	}
+	return h
+}
+
+// formatPath: 0 hops -> direct, 1-5 -> all joined by '>', 6+ -> first>..>last3.
 func formatPath(hops int, hashes []string) string {
 	if hops == 0 || len(hashes) == 0 {
 		return "direct"
 	}
-
-	if hops <= 5 && len(hashes) >= hops {
-		return strings.Join(hashes[:hops], ">")
+	norm := make([]string, 0, len(hashes))
+	for _, h := range hashes {
+		norm = append(norm, hop2B(h))
 	}
-
-	// For 6+ hops, show first > .. > last3.
-	if len(hashes) < 4 {
-		return strings.Join(hashes, ">")
+	if hops <= 5 && len(norm) >= hops {
+		return strings.Join(norm[:hops], ">")
 	}
-
-	first := hashes[0]
-	lastThree := hashes[len(hashes)-3:]
-	return first + ">" + ".." + ">" + strings.Join(lastThree, ">")
+	if len(norm) < 4 {
+		return strings.Join(norm, ">")
+	}
+	return norm[0] + ">..>" + strings.Join(norm[len(norm)-3:], ">")
 }
 
-// formatSNR formats a float64 SNR value with one decimal place.
-func formatSNR(snr float64) string {
-	return strconv.FormatFloat(snr, 'f', 1, 64)
-}
-
-// enforceByteLimit ensures the reply text does not exceed maxBytes.
-// Progressively truncates: drop path detail first, then sender.
+// enforceByteLimit shortens the reply to maxBytes without ever indexing on a missing delimiter.
 func enforceByteLimit(text string, maxBytes int) string {
-	if len(text) <= maxBytes {
+	if maxBytes <= 0 || len(text) <= maxBytes {
 		return text
 	}
-
-	// Try dropping path detail (everything between second '|' and third '|').
-	parts := strings.SplitN(text, " | ", 3)
-	if len(parts) == 3 {
-		shortened := parts[0] + " | ..." + parts[2]
-		if len(shortened) <= maxBytes {
-			return shortened
+	if parts := strings.SplitN(text, " | ", 3); len(parts) == 3 {
+		suffix := " | ... | " + parts[2]
+		if short := parts[0] + suffix; len(short) <= maxBytes {
+			return short
+		}
+		const prefix = "Pong @"
+		if avail := maxBytes - len(prefix) - len(suffix); avail > 0 {
+			sender := strings.TrimPrefix(parts[0], prefix)
+			if len(sender) > avail {
+				sender = sender[:avail]
+			}
+			return prefix + sender + suffix
 		}
 	}
-
-	// If still too long, truncate sender to fit.
-	// Format: Pong @<sender> | ... | SNR <snr>dB RSSI <rssi>
-	prefix := "Pong @"
-	suffix := " | ..." + parts[2]
-	availableForSender := maxBytes - len(prefix) - len(suffix)
-	if availableForSender > 0 {
-		truncatedSender := text[len(prefix):strings.Index(text, ">")]
-		if len(truncatedSender) > availableForSender {
-			truncatedSender = truncatedSender[:availableForSender]
-		}
-		return prefix + truncatedSender + suffix
-	}
-
-	// Last resort: hard truncate.
 	return text[:maxBytes]
 }

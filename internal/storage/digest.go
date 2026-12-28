@@ -182,9 +182,8 @@ func NewDigestGenerator(cfg config.StorageConfig) *DigestGenerator {
 	}
 }
 
-// Generate reads <dataDir>/<date>.jsonl, feeds events to accumulator, writes JSON to <summariesDir>/<date>.summary.json.
+// Generate reads the day's events, feeds them to an accumulator and writes <summariesDir>/<date>.summary.json.
 func (g *DigestGenerator) Generate(date string, topN int) error {
-	inputPath := filepath.Join(g.dataDir, date+".jsonl")
 	outputPath := filepath.Join(g.summariesDir, date+".summary.json")
 
 	// Ensure summaries directory exists
@@ -192,19 +191,19 @@ func (g *DigestGenerator) Generate(date string, topN int) error {
 		return fmt.Errorf("create summaries dir: %w", err)
 	}
 
-	f, err := os.Open(inputPath)
+	f, err := g.openDayEvents(date)
 	if err != nil {
-		if os.IsNotExist(err) {
-			// Empty file produces zero-valued summary without error
-			acc := NewDigestAccumulator()
-			return g.writeSummary(acc.Summary(date, topN), outputPath)
-		}
-		return fmt.Errorf("open input file: %w", err)
+		return err
+	}
+	if f == nil {
+		// No events for the day produces a zero-valued summary without error
+		return g.writeSummary(NewDigestAccumulator().Summary(date, topN), outputPath)
 	}
 	defer f.Close()
 
 	acc := NewDigestAccumulator()
 	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		if len(line) == 0 {

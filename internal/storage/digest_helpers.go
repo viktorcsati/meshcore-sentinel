@@ -1,9 +1,12 @@
 package storage
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -47,4 +50,43 @@ func topNFromMap(m map[string]int, n int) []string {
 		result = append(result, kv.Key)
 	}
 	return result
+}
+
+// openDayEvents opens the day's events: active <dataDir>/events/<date>.jsonl, rotated
+// <dataDir>/events/<date>.jsonl.gz, then the legacy <dataDir>/<date>.jsonl. Returns (nil, nil) when none exist.
+func (g *DigestGenerator) openDayEvents(date string) (io.ReadCloser, error) {
+	candidates := []string{
+		filepath.Join(g.dataDir, "events", date+".jsonl"),
+		filepath.Join(g.dataDir, "events", date+".jsonl.gz"),
+		filepath.Join(g.dataDir, date+".jsonl"),
+	}
+	for _, p := range candidates {
+		f, err := os.Open(p)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, fmt.Errorf("open input file: %w", err)
+		}
+		if !strings.HasSuffix(p, ".gz") {
+			return f, nil
+		}
+		zr, zerr := gzip.NewReader(f)
+		if zerr != nil {
+			f.Close()
+			return nil, fmt.Errorf("open gzip input: %w", zerr)
+		}
+		return &gzReadCloser{Reader: zr, f: f}, nil
+	}
+	return nil, nil
+}
+
+type gzReadCloser struct {
+	*gzip.Reader
+	f *os.File
+}
+
+func (z *gzReadCloser) Close() error {
+	_ = z.Reader.Close()
+	return z.f.Close()
 }

@@ -3,16 +3,20 @@ package correlator
 import (
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
 )
+
+const defaultRingSize = 64
 
 // Config holds tunable parameters for the Correlator.
 type Config struct {
 	Window        time.Duration // Time window to search for matching RX logs (default: 30s).
 	SNRTolerance  float64       // Tolerance for SNR comparison (default: 2.0).
 	RSSITolerance int           // Tolerance for RSSI comparison (default: 5).
+	RingSize      int           // Max buffered RX logs for AddRXLog/Match (default: 64).
 }
 
 // CorrelationResult holds the enriched context from a matched RX log entry.
@@ -27,8 +31,10 @@ type CorrelationResult struct {
 
 // Correlator pairs live inbound events with previously recorded RX log entries.
 type Correlator struct {
-	cfg Config
-	now func() time.Time // Injectable clock for deterministic testing.
+	cfg  Config
+	now  func() time.Time // Injectable clock for deterministic testing.
+	mu   sync.Mutex
+	ring []protocol.RecordedEvent
 }
 
 // NewCorrelator creates a new Correlator with sensible defaults if not provided.
@@ -42,10 +48,10 @@ func NewCorrelator(cfg Config) *Correlator {
 	if cfg.RSSITolerance == 0 {
 		cfg.RSSITolerance = 5
 	}
-	return &Correlator{
-		cfg: cfg,
-		now: time.Now, // Default clock; can be overridden in tests.
+	if cfg.RingSize <= 0 {
+		cfg.RingSize = defaultRingSize
 	}
+	return &Correlator{cfg: cfg, now: time.Now}
 }
 
 // pathHashMatch compares the first 4 hex characters (2 bytes) of each hash string.
@@ -55,7 +61,7 @@ func pathHashMatch(a, b []string) bool {
 	}
 	for i := range a {
 		if len(a[i]) < 4 || len(b[i]) < 4 {
-			return false // Not enough characters to compare.
+			return false
 		}
 		if !strings.EqualFold(a[i][:4], b[i][:4]) {
 			return false
@@ -64,12 +70,8 @@ func pathHashMatch(a, b []string) bool {
 	return true
 }
 
-// withinTolerance checks if val is within tol of ref.
-func withinTolerance(val, ref float64, tol float64) bool {
-	return math.Abs(val-ref) <= tol
-}
+func withinTolerance(val, ref float64, tol float64) bool { return math.Abs(val-ref) <= tol }
 
-// withinIntTolerance checks if val is within tol of ref for integers.
 func withinIntTolerance(val, ref int, tol int) bool {
 	diff := val - ref
 	if diff < 0 {
@@ -78,67 +80,62 @@ func withinIntTolerance(val, ref int, tol int) bool {
 	return diff <= tol
 }
 
-// Correlate attempts to find a matching RX log entry for the given inbound message.
-// It returns nil if:
-//   - msg.Type is not EventChannelMsg
-//   - rxLogs is empty or nil
-//   - No match found within the time window and tolerance criteria
-//
-// On success, it returns a populated CorrelationResult with data from the matched RX log.
+// rxView returns an RX log's hop/path/signal values, preferring the recorded top-level fields.
+func rxView(rx protocol.RecordedEvent) (hops int, hashes []string, snr float64, rssi int) {
+	hops, hashes, snr, rssi = rx.Hops, rx.PathHashes, rx.SNR, rx.RSSI
+	if hops == 0 {
+		hops = rx.Event.PathLen
+	}
+	if len(hashes) == 0 {
+		hashes = rx.Event.PathHashes
+	}
+	if snr == 0 {
+		snr = rx.Event.SNR
+	}
+	if rssi == 0 {
+		rssi = rx.Event.RSSI
+	}
+	return
+}
+
+// matches applies only the checks both sides can actually answer: a raw channel_msg often has no
+// path hashes, SNR or RSSI, and those are exactly the fields the RX log is meant to supply.
+func (c *Correlator) matches(msg protocol.InboundEvent, rx protocol.RecordedEvent) bool {
+	if msg.PacketHash != "" && rx.Event.PacketHash != "" && !strings.EqualFold(msg.PacketHash, rx.Event.PacketHash) {
+		return false
+	}
+	hops, hashes, snr, rssi := rxView(rx)
+	if len(msg.PathHashes) > 0 && len(hashes) > 0 && !pathHashMatch(msg.PathHashes, hashes) {
+		return false
+	}
+	if msg.PathLen > 0 && hops > 0 && msg.PathLen != hops {
+		return false
+	}
+	if msg.SNR != 0 && snr != 0 && !withinTolerance(msg.SNR, snr, c.cfg.SNRTolerance) {
+		return false
+	}
+	if msg.RSSI != 0 && rssi != 0 && !withinIntTolerance(msg.RSSI, rssi, c.cfg.RSSITolerance) {
+		return false
+	}
+	return true
+}
+
+// Correlate finds the newest RX log within the window that is compatible with msg, or nil.
 func (c *Correlator) Correlate(msg protocol.InboundEvent, rxLogs []protocol.RecordedEvent, now time.Time) *CorrelationResult {
-	if msg.Type != protocol.EventChannelMsg {
+	if msg.Type != protocol.EventChannelMsg || len(rxLogs) == 0 {
 		return nil
 	}
-
-	if len(rxLogs) == 0 {
-		return nil
-	}
-
-	// Iterate in reverse (newest first).
 	for i := len(rxLogs) - 1; i >= 0; i-- {
-		rxLog := rxLogs[i]
-
-		// Parse RecordedAt timestamp.
-		recordedTime, err := time.Parse(time.RFC3339, rxLog.RecordedAt)
-		if err != nil {
-			continue // Skip malformed timestamps.
-		}
-
-		// Check if within time window.
-		if now.Sub(recordedTime) > c.cfg.Window || recordedTime.After(now) {
-			continue // Outside window or future timestamp.
-		}
-
-		// Match path hashes (2-byte prefix comparison).
-		if !pathHashMatch(msg.PathHashes, rxLog.PathHashes) {
+		rx := rxLogs[i]
+		recorded, err := time.Parse(time.RFC3339, rx.RecordedAt)
+		if err != nil || recorded.After(now) || now.Sub(recorded) > c.cfg.Window {
 			continue
 		}
-
-		// Match hops.
-		if msg.PathLen != rxLog.Hops {
+		if !c.matches(msg, rx) {
 			continue
 		}
-
-		// Match SNR within tolerance.
-		if !withinTolerance(msg.SNR, rxLog.SNR, c.cfg.SNRTolerance) {
-			continue
-		}
-
-		// Match RSSI within tolerance.
-		if !withinIntTolerance(msg.RSSI, rxLog.RSSI, c.cfg.RSSITolerance) {
-			continue
-		}
-
-		// Found a match!
-		return &CorrelationResult{
-			Matched:    true,
-			Hops:       rxLog.Hops,
-			PathHashes: rxLog.PathHashes,
-			SNR:        rxLog.SNR,
-			RSSI:       rxLog.RSSI,
-			RecordedAt: rxLog.RecordedAt,
-		}
+		hops, hashes, snr, rssi := rxView(rx)
+		return &CorrelationResult{Matched: true, Hops: hops, PathHashes: hashes, SNR: snr, RSSI: rssi, RecordedAt: rx.RecordedAt}
 	}
-
-	return nil // No match found.
+	return nil
 }

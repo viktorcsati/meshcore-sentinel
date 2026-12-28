@@ -19,6 +19,7 @@ type Collector struct {
 	logRXRaw      bool
 	logAdverts    bool
 	logOtherChans bool
+	allowedChans  []string
 	mu            sync.Mutex
 	buffer        []string
 	bufferedBytes int64
@@ -35,10 +36,18 @@ func NewCollector(cfg config.StorageConfig, captureMode string, logRXRaw, logAdv
 		logRXRaw:      logRXRaw,
 		logAdverts:    logAdverts,
 		logOtherChans: logOtherChannels,
+		allowedChans:  append([]string(nil), DefaultAllowedChannels...),
 		buffer:        make([]string, 0),
 		diskBytes:     0,
 		clock:         time.Now,
 	}
+}
+
+// SetAllowedChannels overrides the channel allowlist whose messages are always captured.
+func (c *Collector) SetAllowedChannels(channels []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.allowedChans = append([]string(nil), channels...)
 }
 
 // AddEvent marshals the event to JSON and buffers it if it passes capture filters.
@@ -75,7 +84,7 @@ func (c *Collector) shouldCapture(ev protocol.RecordedEvent) bool {
 		}
 	}
 
-	return ShouldLogChannel(ev.Event, c.logRXRaw, c.logAdverts, c.logOtherChans)
+	return ShouldLogChannelWithAllowed(ev.Event, c.allowedChans, c.logRXRaw, c.logAdverts, c.logOtherChans)
 }
 
 // flush writes buffered events to disk and resets counters.

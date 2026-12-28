@@ -37,7 +37,6 @@ type BridgeConfig struct {
 
 // SafetyConfig defines trigger matching, reply bounds, and EU_868 TX rate limits.
 type SafetyConfig struct {
-	ObserveOnly       bool     `json:"observe_only"` // Moved from Config to here for Gate access
 	Triggers          []string `json:"triggers"`
 	MaxTriggerLen     int      `json:"max_trigger_len"`
 	MaxReplyBytes     int      `json:"max_reply_bytes"`
@@ -87,7 +86,6 @@ func Default() Config {
 			BaudRate:   115200,
 		},
 		Safety: SafetyConfig{
-			ObserveOnly:       true, // Default to observe-only for safety
 			Triggers:          []string{"ping", "ping?", "!ping", "test", "test?", "echo", "check", "radio check"},
 			MaxTriggerLen:     32,
 			MaxReplyBytes:     135,

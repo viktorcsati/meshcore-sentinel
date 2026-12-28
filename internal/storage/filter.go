@@ -6,26 +6,61 @@ import (
 	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
 )
 
-// IsPingEvent returns true if the event is a ping-related message.
+// DefaultAllowedChannels is the INV-3 default responder/capture channel allowlist.
+var DefaultAllowedChannels = []string{"#ping"}
+
+func channelAllowed(name string, allowed []string) bool {
+	n := strings.TrimSpace(name)
+	if n == "" {
+		return false
+	}
+	for _, a := range allowed {
+		if strings.EqualFold(n, strings.TrimSpace(a)) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsPingEvent returns true if the event is ping-related: a ping message, traffic on #ping,
+// or any event the safety gate made a reply/suppression decision about.
 func IsPingEvent(ev protocol.RecordedEvent) bool {
-	eventType := strings.ToLower(ev.Event.Type)
-	if strings.Contains(eventType, "ping") {
+	if strings.Contains(strings.ToLower(ev.Event.Type), "ping") {
 		return true
 	}
-	text := strings.ToLower(ev.Event.Text)
-	if strings.Contains(text, "ping") || strings.Contains(text, "!ping") {
+	if strings.Contains(strings.ToLower(ev.Event.Text), "ping") {
+		return true
+	}
+	if channelAllowed(ev.Event.ChannelName, DefaultAllowedChannels) {
+		return true
+	}
+	switch ev.Decision {
+	case protocol.DecisionReplied, protocol.DecisionDryRun, protocol.DecisionSuppressedCooldown, protocol.DecisionSuppressedLoop:
 		return true
 	}
 	return false
 }
 
-// ShouldLogChannel returns true if the event should be logged based on channel filters.
+// ShouldLogChannel applies the default allowlist; see ShouldLogChannelWithAllowed.
 func ShouldLogChannel(ev protocol.InboundEvent, logRXRaw, logAdverts, logOtherChannels bool) bool {
+	return ShouldLogChannelWithAllowed(ev, DefaultAllowedChannels, logRXRaw, logAdverts, logOtherChannels)
+}
+
+// ShouldLogChannelWithAllowed decides capture per event type. Messages on an allowed channel are
+// always captured: log_other_channels only governs channels outside the allowlist.
+func ShouldLogChannelWithAllowed(ev protocol.InboundEvent, allowed []string, logRXRaw, logAdverts, logOtherChannels bool) bool {
 	switch ev.Type {
 	case protocol.EventRXLogData:
 		return logRXRaw
 	case protocol.EventAdvert:
 		return logAdverts
+	case protocol.EventSelfInfo, protocol.EventStatus:
+		return true
+	case protocol.EventChannelMsg:
+		if channelAllowed(ev.ChannelName, allowed) {
+			return true
+		}
+		return logOtherChannels
 	default:
 		return logOtherChannels
 	}
