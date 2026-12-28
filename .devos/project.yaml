@@ -1,5 +1,6 @@
 slug: meshcore-sentinel
 name: MeshCore Sentinel
 language: go
+allow_bottom_up: true
 commands:
   test: "go test -p 2 ./..."
