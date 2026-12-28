@@ -1,7 +1,10 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 )
 
@@ -34,14 +37,41 @@ func (s *Server) NewMux() *http.ServeMux {
 	return s.setupRoutes()
 }
 
-// Start creates an HTTP server bound to addr and begins listening.
-// It blocks until the server shuts down or an error occurs.
-// Returns the error from ListenAndServe (or nil on graceful shutdown).
-func (s *Server) Start(addr string) error {
+// Serve runs the HTTP API on an existing listener and returns nil on graceful shutdown.
+func (s *Server) Serve(ln net.Listener) error {
 	srv := &http.Server{
-		Addr:    addr,
 		Handler: s.NewMux(),
 	}
-	fmt.Printf("API server listening on %s\n", addr)
-	return srv.ListenAndServe()
+	s.mu.Lock()
+	s.httpServer = srv
+	s.mu.Unlock()
+
+	err := srv.Serve(ln)
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// Start creates an HTTP server bound to addr and begins listening.
+// It blocks until the server shuts down or an error occurs.
+// Returns the error from Serve (or nil on graceful shutdown).
+func (s *Server) Start(addr string) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("API server listening on %s\n", ln.Addr().String())
+	return s.Serve(ln)
+}
+
+// Shutdown gracefully stops the HTTP server if it has been started.
+func (s *Server) Shutdown(ctx context.Context) error {
+	s.mu.Lock()
+	srv := s.httpServer
+	s.mu.Unlock()
+	if srv == nil {
+		return nil
+	}
+	return srv.Shutdown(ctx)
 }

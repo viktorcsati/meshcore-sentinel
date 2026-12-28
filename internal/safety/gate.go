@@ -159,3 +159,15 @@ func (g *Gate) overTxCaps(now time.Time) bool {
 	g.txLog = kept
 	return n10 >= g.cfg.MaxTXPer10Min || nHour >= g.cfg.MaxTXPerHour
 }
+
+// SetBotIdentity updates the bot's own name and public key at runtime (e.g. from self_info).
+func (g *Gate) SetBotIdentity(name, pubKey string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if n := strings.TrimSpace(name); n != "" {
+		g.botName = n
+	}
+	if pk := strings.TrimSpace(pubKey); pk != "" {
+		g.botPubKey = pk
+	}
+}

@@ -1,5 +1,10 @@
 package api
 
+import (
+	"net/http"
+	"sync"
+)
+
 // StatusProvider defines the contract for exposing runtime state to HTTP handlers.
 type StatusProvider interface {
 	Health() map[string]interface{}
@@ -12,6 +17,8 @@ type StatusProvider interface {
 type Server struct {
 	provider    StatusProvider
 	bearerToken string
+	mu          sync.Mutex
+	httpServer  *http.Server
 }
 
 // NewServer creates a new Server with the given provider and bearer token.
