@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,11 +90,22 @@ func TestCountryFromNameHint(t *testing.T) {
 
 func TestAtlasResolvePath1B2BAndNominatimCache(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lat := r.URL.Query().Get("lat")
+		if strings.HasPrefix(lat, "48.") {
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"address": map[string]string{
+					"town":         "Kremnica",
+					"country":      "Slovakia",
+					"country_code": "sk",
+				},
+			})
+			return
+		}
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"address": map[string]string{
-				"town":         "Kremnica",
-				"country":      "Slovakia",
-				"country_code": "sk",
+				"city":         "Budapest",
+				"country":      "Hungary",
+				"country_code": "hu",
 			},
 		})
 	}))
@@ -103,7 +115,7 @@ func TestAtlasResolvePath1B2BAndNominatimCache(t *testing.T) {
 	atlas := NewAtlasWithOptions(dataDir, true, ts.URL, 0, ts.Client())
 	defer atlas.Close()
 
-	// Insert repeater (2B hash 'de9f') and client ('c433') + another node ('810d')
+	// Insert repeater (2B hash 'de9f') and another node ('810d')
 	atlas.UpsertNode(protocol.NodeInfo{
 		PublicKey: "de9f73f1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		Name:      "SK-PU-3",
@@ -119,11 +131,11 @@ func TestAtlasResolvePath1B2BAndNominatimCache(t *testing.T) {
 		NodeType:  2,
 	})
 
-	// Wait briefly for mock Nominatim lookup to cache & refine first entry.
+	// Wait briefly for mock Nominatim lookup to cache & refine both entries.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		nodes := atlas.SnapshotNodes()
-		if len(nodes) == 2 && nodes[1].Source == "nominatim" {
+		if len(nodes) == 2 && nodes[0].Source == "nominatim" && nodes[1].Source == "nominatim" {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

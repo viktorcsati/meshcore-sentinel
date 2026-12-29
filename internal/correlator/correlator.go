@@ -54,21 +54,21 @@ func NewCorrelator(cfg Config) *Correlator {
 	return &Correlator{cfg: cfg, now: time.Now}
 }
 
-// pathHashMatch compares common prefix length (min 2 hex chars, up to 4) for 1B/2B hashes.
+// pathHashMatch compares common byte-aligned prefix length (min 2 hex chars, up to 4) for 1B/2B hashes.
 func pathHashMatch(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for i := range a {
+		if len(a[i]) < 2 || len(b[i]) < 2 || len(a[i])%2 != 0 || len(b[i])%2 != 0 {
+			return false
+		}
 		n := len(a[i])
 		if len(b[i]) < n {
 			n = len(b[i])
 		}
 		if n > 4 {
 			n = 4
-		}
-		if n < 2 {
-			return false
 		}
 		if !strings.EqualFold(a[i][:n], b[i][:n]) {
 			return false
