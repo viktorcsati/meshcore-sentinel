@@ -2,7 +2,11 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"math/rand"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/viktorcsati/meshcore-sentinel/internal/config"
@@ -27,6 +31,29 @@ type Runner struct {
 	selfInfoReceived bool
 }
 
+// buildBridgeArgs constructs CLI arguments for meshcore_bridge.py from cfg.Bridge.
+func buildBridgeArgs(b config.BridgeConfig) []string {
+	args := []string{b.Script}
+	switch strings.ToLower(strings.TrimSpace(b.Mode)) {
+	case "serial":
+		if p := strings.TrimSpace(b.SerialPort); p != "" {
+			args = append(args, "--serial", p)
+		}
+		if b.BaudRate > 0 {
+			args = append(args, "--baud", strconv.Itoa(b.BaudRate))
+		}
+	case "ble":
+		if addr := strings.TrimSpace(b.BLEAddress); addr != "" {
+			args = append(args, "--ble", addr)
+		}
+	case "tcp":
+		if addr := strings.TrimSpace(b.TCPAddress); addr != "" {
+			args = append(args, "--tcp", addr)
+		}
+	}
+	return args
+}
+
 // buildRunner wires all components from cfg and returns a ready Runner.
 func buildRunner(cfg config.Config) (*Runner, error) {
 	if err := cfg.Validate(); err != nil {
@@ -39,7 +66,9 @@ func buildRunner(cfg config.Config) (*Runner, error) {
 		tr = transport.NewMockTransport(64)
 	default:
 		var err error
-		tr, err = transport.NewSubprocessTransport(cfg.Bridge.Command, []string{cfg.Bridge.Script}, nil)
+		tr, err = transport.NewSubprocessTransport(cfg.Bridge.Command, buildBridgeArgs(cfg.Bridge), func(line string) {
+			fmt.Fprintf(os.Stderr, "[bridge] %s\n", line)
+		})
 		if err != nil {
 			return nil, err
 		}
