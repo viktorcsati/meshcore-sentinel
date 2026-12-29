@@ -45,6 +45,141 @@ class TestMeshcoreBridge(unittest.TestCase):
         self.assertIsNone(bridge.parse_outbound_command('{"cmd":"unknown","text":"hi"}'))
         self.assertIsNone(bridge.parse_outbound_command('{"cmd":"send_channel_msg","text":"   "}'))
 
+class TestDiscoverChannels(unittest.TestCase):
+    def test_all_slots_return_names(self):
+        class MockCommands:
+            def get_channel(self, idx):
+                return {"channel_name": f"chan{idx}"}
+        
+        class MockMC:
+            commands = MockCommands()
+        
+        result = bridge._discover_channels(MockMC())
+        self.assertEqual(len(result), 8)
+        for i in range(8):
+            self.assertEqual(result[i], f"chan{i}")
+
+    def test_some_slots_raise_exceptions(self):
+        class MockCommands:
+            def get_channel(self, idx):
+                if idx in [1, 3]:
+                    raise ValueError("slot error")
+                return {"channel_name": f"ch{idx}"}
+        
+        class MockMC:
+            commands = MockCommands()
+        
+        result = bridge._discover_channels(MockMC())
+        self.assertEqual(len(result), 6)
+        self.assertNotIn(1, result)
+        self.assertNotIn(3, result)
+
+    def test_some_slots_return_empty_or_whitespace(self):
+        class MockCommands:
+            def get_channel(self, idx):
+                if idx == 0:
+                    return {"channel_name": ""}
+                elif idx == 2:
+                    return {"channel_name": "   "}
+                else:
+                    return {"channel_name": f"ch{idx}"}
+        
+        class MockMC:
+            commands = MockCommands()
+        
+        result = bridge._discover_channels(MockMC())
+        self.assertEqual(len(result), 6)
+        self.assertNotIn(0, result)
+        self.assertNotIn(2, result)
+
+    def test_mixed_scenario_with_ping_at_index_2(self):
+        class MockCommands:
+            def get_channel(self, idx):
+                if idx == 2:
+                    return {"channel_name": "#ping"}
+                elif idx == 5:
+                    raise RuntimeError("timeout")
+                else:
+                    return {"channel_name": f"ch{idx}"}
+        
+        class MockMC:
+            commands = MockCommands()
+        
+        result = bridge._discover_channels(MockMC())
+        self.assertEqual(result[2], "#ping")
+        self.assertNotIn(5, result)
+        self.assertEqual(len(result), 6)
+
+    def test_all_slots_error_returns_empty_dict(self):
+        class MockCommands:
+            def get_channel(self, idx):
+                raise Exception("device offline")
+        
+        class MockMC:
+            commands = MockCommands()
+        
+        result = bridge._discover_channels(MockMC())
+        self.assertEqual(result, {})
+
+    def test_normalization_strips_whitespace(self):
+        class MockCommands:
+            def get_channel(self, idx):
+                if idx == 0:
+                    return {"channel_name": "  #ping  "}
+                elif idx == 1:
+                    return {"channel_name": "\tmain\n"}
+                else:
+                    return {"channel_name": f"ch{idx}"}
+        
+        class MockMC:
+            commands = MockCommands()
+        
+        result = bridge._discover_channels(MockMC())
+        self.assertEqual(result[0], "#ping")
+        self.assertEqual(result[1], "main")
+
+    def test_channel_lookup_uses_real_names_in_events(self):
+        channel_map = {2: "#ping", 5: "local"}
+        
+        ev = bridge.normalize_channel_msg({
+            "channel_idx": 2,
+            "text": "test message",
+        }, channel_map)
+        self.assertEqual(ev["channel_name"], "#ping")
+        
+        ev = bridge.normalize_channel_msg({
+            "channel_idx": 5,
+            "text": "another test",
+        }, channel_map)
+        self.assertEqual(ev["channel_name"], "local")
+        
+        ev = bridge.normalize_channel_msg({
+            "channel_idx": 99,
+            "text": "unknown channel",
+        }, channel_map)
+        self.assertEqual(ev["channel_name"], "ch99")
+
+    def test_handles_object_style_channel_info(self):
+        class ChannelInfo:
+            def __init__(self, name):
+                self.channel_name = name
+        
+        class MockCommands:
+            def get_channel(self, idx):
+                if idx == 0:
+                    return ChannelInfo("#ping")
+                elif idx == 1:
+                    return ChannelInfo("main")
+                else:
+                    raise Exception("not found")
+        
+        class MockMC:
+            commands = MockCommands()
+        
+        result = bridge._discover_channels(MockMC())
+        self.assertEqual(result[0], "#ping")
+        self.assertEqual(result[1], "main")
+        self.assertEqual(len(result), 2)
 
 if __name__ == "__main__":
     unittest.main()

@@ -99,6 +99,25 @@ def parse_outbound_command(line: str) -> Optional[Dict[str, Any]]:
     return {"cmd": "send_channel_msg", "channel_idx": int(data.get("channel_idx", 0)), "text": text}
 
 
+def _discover_channels(mc: Any) -> Dict[int, str]:
+    """Discover real channel names from device by querying indices 0..7."""
+    channels = {}
+    for idx in range(8):
+        try:
+            ch_info = mc.commands.get_channel(idx)
+            if isinstance(ch_info, dict):
+                name = str(ch_info.get("channel_name", "")).strip()
+            else:
+                name = str(getattr(ch_info, "channel_name", "") or "").strip()
+            
+            if name:
+                channels[idx] = name
+        except Exception as exc:
+            _log(f"Failed to get channel {idx}: {exc}")
+    
+    return channels
+
+
 async def _run_bridge(args: argparse.Namespace) -> int:
     try:
         from meshcore import MeshCore, EventType
@@ -118,7 +137,7 @@ async def _run_bridge(args: argparse.Namespace) -> int:
         _log("Specify one of --serial, --ble, or --tcp")
         return 2
 
-    channel_map: Dict[int, str] = {}
+    channel_map: Dict[int, str] = _discover_channels(mc)
     self_info = getattr(mc, "self_info", {}) or {}
     _emit({
         "type": "self_info",
