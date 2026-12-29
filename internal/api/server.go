@@ -29,6 +29,9 @@ func (s *Server) setupRoutes() *http.ServeMux {
 	protected("/api/bundle/latest.tar.gz", s.handleBundle)
 	protected("/api/dates", s.handleDates)
 
+	// Dashboard — serves embedded static assets at GET /.
+	// Registered after API routes so /api/* takes priority in ServeMux.
+	mux.Handle("GET /{$}", dashboardHandler())
 	return mux
 }
 
