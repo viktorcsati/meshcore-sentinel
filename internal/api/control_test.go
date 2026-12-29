@@ -46,6 +46,12 @@ func (m *mockControlProvider) SendChannelMessage(channelIdx int, text string) er
 	return nil
 }
 
+func (m *mockControlProvider) Nodes() interface{} {
+	return []map[string]interface{}{
+		{"public_key": "810de991", "name": "Savoy", "town": "Budapest", "country": "Hungary", "country_code": "HU"},
+	}
+}
+
 func TestControlEndpointsChannelsSettingsSend(t *testing.T) {
 	p := &mockControlProvider{
 		mockStatusProvider: mockStatusProvider{eventsDir: t.TempDir(), summariesDir: t.TempDir()},
@@ -132,5 +138,19 @@ func TestControlEndpointsChannelsSettingsSend(t *testing.T) {
 	respSend2.Body.Close()
 	if respSend2.StatusCode != http.StatusConflict {
 		t.Fatalf("expected 409 when disconnected, got %d", respSend2.StatusCode)
+	}
+
+	// GET /api/nodes returns resolved physical node directory.
+	reqNodes, _ := http.NewRequest("GET", ts.URL+"/api/nodes", nil)
+	reqNodes.Header.Set("Authorization", "Bearer secret")
+	respNodes, err := http.DefaultClient.Do(reqNodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotNodes []map[string]interface{}
+	_ = json.NewDecoder(respNodes.Body).Decode(&gotNodes)
+	respNodes.Body.Close()
+	if respNodes.StatusCode != http.StatusOK || len(gotNodes) != 1 || gotNodes[0]["town"] != "Budapest" {
+		t.Fatalf("unexpected /api/nodes response (%d): %+v", respNodes.StatusCode, gotNodes)
 	}
 }

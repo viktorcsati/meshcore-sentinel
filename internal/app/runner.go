@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/viktorcsati/meshcore-sentinel/internal/config"
@@ -71,8 +72,29 @@ func (r *Runner) handleEvent(ev protocol.InboundEvent) {
 	switch ev.Type {
 	case protocol.EventSelfInfo:
 		r.handleSelfInfo(ev)
+	case protocol.EventNodesSync:
+		if r.atlas != nil {
+			for _, n := range ev.Nodes {
+				r.atlas.UpsertNode(n)
+			}
+		}
+	case protocol.EventAdvert:
+		if r.atlas != nil && ev.BotPubKey != "" {
+			r.atlas.UpsertNode(protocol.NodeInfo{
+				PublicKey: ev.BotPubKey,
+				Name:      ev.BotName,
+				Lat:       ev.Lat,
+				Lon:       ev.Lon,
+				NodeType:  ev.NodeType,
+			})
+		}
+		rec := r.makeRecordedEvent(ev, nil, "", "")
+		r.recordEvent(rec)
 	case protocol.EventRXLogData:
 		r.correlator.AddRXLog(ev)
+		if r.atlas != nil {
+			r.atlas.IngestRXLogHex(ev.PacketHex)
+		}
 		r.recordRXLog(ev)
 	case protocol.EventChannelMsg:
 		r.handleChannelMsg(ev)
@@ -126,6 +148,11 @@ func (r *Runner) handleChannelMsg(ev protocol.InboundEvent) {
 	if ev.SenderTimestamp > 0 && now.Unix()-ev.SenderTimestamp > 120 {
 		rec := r.makeRecordedEvent(ev, match, "ignored_stale", "")
 		rec.SuppressReason = "stale_backlog"
+		if r.atlas != nil {
+			originLoc, pathLocs := r.atlas.ResolvePath(ev.Sender, ev.SenderPubKey, ev.PathHashes)
+			rec.OriginLocation = originLoc
+			rec.PathLocations = pathLocs
+		}
 		r.recordEvent(rec)
 		return
 	}
@@ -139,17 +166,34 @@ func (r *Runner) handleChannelMsg(ev protocol.InboundEvent) {
 		BotName:    botName,
 		BotPubKey:  botPubKey,
 	}
+	pathHashes := ev.PathHashes
+	hops := ev.PathLen
 	if match != nil && match.Matched {
 		ctx.PathHashes = match.PathHashes
 		ctx.Hops = match.Hops
 		ctx.SNR = match.SNR
 		ctx.RSSI = match.RSSI
+		if len(match.PathHashes) > 0 {
+			pathHashes = match.PathHashes
+		}
+		if match.Hops > 0 {
+			hops = match.Hops
+		}
+	}
+
+	var originLoc *protocol.HopLocation
+	var pathLocs []protocol.HopLocation
+	if r.atlas != nil {
+		originLoc, pathLocs = r.atlas.ResolvePath(ev.Sender, ev.SenderPubKey, pathHashes)
+		ctx.Origin = formatOriginSummary(originLoc, hops)
 	}
 
 	reply, matched := r.registry.Dispatch(ctx)
 	decision := r.gate.Evaluate(ev)
 
 	rec := r.makeRecordedEvent(ev, match, decision, "")
+	rec.OriginLocation = originLoc
+	rec.PathLocations = pathLocs
 	if matched {
 		rec.ReplyText = reply.Text
 	}
@@ -212,4 +256,23 @@ func (r *Runner) makeRecordedEvent(ev protocol.InboundEvent, match *correlator.C
 		rec.RSSI = ev.RSSI
 	}
 	return rec
+}
+
+func formatOriginSummary(loc *protocol.HopLocation, hops int) string {
+	if loc == nil {
+		if hops == 0 {
+			return "direct"
+		}
+		return ""
+	}
+	var parts []string
+	if loc.Town != "" {
+		parts = append(parts, loc.Town)
+	}
+	if loc.CountryCode != "" {
+		parts = append(parts, loc.CountryCode)
+	} else if loc.Country != "" {
+		parts = append(parts, loc.Country)
+	}
+	return strings.Join(parts, ", ")
 }

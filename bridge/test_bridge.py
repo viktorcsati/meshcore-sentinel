@@ -40,6 +40,23 @@ class TestMeshcoreBridge(unittest.TestCase):
         self.assertEqual(ev["path_hashes"], ["1122", "3344", "5566"])
         self.assertEqual(ev["packet_hex"], "deadbeef")
 
+    def test_extract_path_from_packet_hex_1b_2b_and_transport(self):
+        # 1-byte hash_size (flags>>6 == 0, hop_count == 2 -> '02')
+        h1, hashes1 = bridge.extract_path_from_packet_hex("1102b6e7deadbeef")
+        self.assertEqual((h1, hashes1), (2, ["b6", "e7"]))
+
+        # 2-byte hash_size (flags>>6 == 1, hop_count == 3 -> '43')
+        h2, hashes2 = bridge.extract_path_from_packet_hex("1143aabbccddeeff9988")
+        self.assertEqual((h2, hashes2), (3, ["aabb", "ccdd", "eeff"]))
+
+        # route==0 (transport flood, skips 4-byte transport codes before plen_byte '42')
+        h3, hashes3 = bridge.extract_path_from_packet_hex("00e4dc000042ab03598bdead")
+        self.assertEqual((h3, hashes3), (2, ["ab03", "598b"]))
+
+        rx = bridge.normalize_rx_log({"payload": "1102b6e7dead", "path_len": 99, "path": b"\xb6\xe7"})
+        self.assertEqual(rx["path_len"], 2)
+        self.assertEqual(rx["path_hashes"], ["b6", "e7"])
+
     def test_parse_outbound_command(self):
         cmd = bridge.parse_outbound_command(json.dumps({
             "cmd": "send_channel_msg",
@@ -281,6 +298,22 @@ class TestDiscoverChannels(unittest.TestCase):
             return ev.is_set()
 
         self.assertTrue(asyncio.run(run_test()))
+
+    def test_fetch_contacts_async_normalizes_nodes(self):
+        class ContactMC:
+            class Commands:
+                async def get_contacts(self):
+                    class Res:
+                        payload = {
+                            "810de991aa": {"adv_name": "Grand Hotel Savoy", "adv_lat": 47.49, "adv_lon": 19.07, "type": 2},
+                        }
+                    return Res()
+            commands = Commands()
+
+        nodes = asyncio.run(bridge._fetch_contacts_async(ContactMC()))
+        self.assertEqual(len(nodes), 1)
+        self.assertEqual(nodes[0]["name"], "Grand Hotel Savoy")
+        self.assertEqual(nodes[0]["node_type"], 2)
 
 if __name__ == "__main__":
     unittest.main()

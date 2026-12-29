@@ -50,6 +50,11 @@ type MessageSender interface {
 	SendChannelMessage(channelIdx int, text string) error
 }
 
+// NodesProvider exposes resolved known mesh nodes and locations to the API.
+type NodesProvider interface {
+	Nodes() interface{}
+}
+
 // Server holds dependencies for the read-only LAN HTTP export API.
 type Server struct {
 	provider    StatusProvider

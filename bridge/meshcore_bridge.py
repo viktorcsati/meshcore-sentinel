@@ -50,6 +50,74 @@ def extract_path_hashes(raw_path: Any, hash_bytes: int = 2) -> List[str]:
     return []
 
 
+def extract_path_from_packet_hex(packet_hex: str) -> tuple[int, List[str]]:
+    """Decode hop_count and 1/2/3-byte path hashes directly from raw MeshCore packet hex."""
+    cleaned = (packet_hex or "").strip()
+    if len(cleaned) < 4:
+        return 0, []
+    try:
+        raw = bytes.fromhex(cleaned)
+    except ValueError:
+        return 0, []
+    if len(raw) < 2:
+        return 0, []
+    route = raw[0] & 0x03
+    off = 1
+    if route in (0, 3):
+        off += 4
+    if off >= len(raw):
+        return 0, []
+    plen_byte = raw[off]
+    off += 1
+    hash_size = ((plen_byte >> 6) & 0x03) + 1
+    hop_count = plen_byte & 0x3F
+    if hop_count == 0 or off >= len(raw):
+        return hop_count, []
+    avail = min(hop_count * hash_size, len(raw) - off)
+    usable = (avail // hash_size) * hash_size
+    hashes = [raw[off + i:off + i + hash_size].hex() for i in range(0, usable, hash_size)]
+    return hop_count, hashes
+
+
+def _normalize_node_payload(info: Any, pk_hint: str = "") -> Optional[Dict[str, Any]]:
+    """Extract normalized contact/advert fields from a meshcore_py payload."""
+    if not isinstance(info, dict):
+        return None
+    pub = str(info.get("public_key") or info.get("pubkey") or pk_hint or "").strip().lower()
+    if not pub:
+        return None
+    return {
+        "public_key": pub,
+        "name": str(info.get("adv_name") or info.get("name") or "").strip(),
+        "lat": float(info.get("adv_lat", info.get("lat", 0.0)) or 0.0),
+        "lon": float(info.get("adv_lon", info.get("lon", 0.0)) or 0.0),
+        "node_type": int(info.get("type", info.get("node_type", 0)) or 0),
+    }
+
+
+async def _fetch_contacts_async(mc: Any) -> List[Dict[str, Any]]:
+    """Fetch stored radio contacts cleanly without raising on offline/timeout."""
+    get_contacts = getattr(getattr(mc, "commands", None), "get_contacts", None)
+    if not callable(get_contacts):
+        return []
+    try:
+        res = get_contacts()
+        if inspect.isawaitable(res):
+            res = await asyncio.wait_for(res, timeout=10.0)
+        payload = getattr(res, "payload", res)
+        if not isinstance(payload, dict):
+            return []
+        nodes: List[Dict[str, Any]] = []
+        for pk, info in payload.items():
+            norm = _normalize_node_payload(info, pk_hint=str(pk))
+            if norm:
+                nodes.append(norm)
+        return nodes
+    except Exception as exc:
+        _log(f"Failed to fetch contacts: {exc}")
+        return []
+
+
 def normalize_channel_msg(payload: Dict[str, Any], channel_map: Optional[Dict[int, str]] = None) -> Dict[str, Any]:
     """Normalize a meshcore_py CHANNEL_MSG_RECV payload into our NDJSON schema."""
     ch_idx = int(payload.get("channel_idx", 0))
@@ -78,11 +146,23 @@ def normalize_channel_msg(payload: Dict[str, Any], channel_map: Optional[Dict[in
 def normalize_rx_log(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize a meshcore_py RX_LOG_DATA payload into our NDJSON schema."""
     raw_hex = str(payload.get("payload", payload.get("packet_hex", "")) or "")
+    path_len = int(payload.get("path_len", 0) or 0)
+    raw_path = payload.get("path")
+    hashes = extract_path_hashes(raw_path)
+    if raw_hex:
+        parsed_hops, parsed_hashes = extract_path_from_packet_hex(raw_hex)
+        if parsed_hashes or parsed_hops == 0:
+            path_len = parsed_hops
+            hashes = parsed_hashes
+    elif path_len > 0 and isinstance(raw_path, (bytes, bytearray)) and len(raw_path) % path_len == 0:
+        hb = len(raw_path) // path_len
+        if hb in (1, 2, 3):
+            hashes = extract_path_hashes(raw_path, hash_bytes=hb)
     return {
         "type": "rx_log_data",
         "ts": str(payload.get("ts") or _utc_now()),
-        "path_len": int(payload.get("path_len", 0) or 0),
-        "path_hashes": extract_path_hashes(payload.get("path")),
+        "path_len": path_len,
+        "path_hashes": hashes,
         "snr": float(payload.get("SNR", payload.get("snr", 0.0)) or 0.0),
         "rssi": int(payload.get("rssi", 0) or 0),
         "packet_hex": raw_hex,
@@ -266,6 +346,11 @@ async def _run_bridge(args: argparse.Namespace) -> int:
     })
     _emit({"type": "status", "ts": _utc_now(), "status": "connected"})
 
+    contacts = await _fetch_contacts_async(mc)
+    if contacts:
+        _log(f"synced {len(contacts)} contacts")
+        _emit({"type": "nodes_sync", "ts": _utc_now(), "nodes": contacts})
+
     disconnected_ev = asyncio.Event()
 
     def on_chan(event: Any) -> None:
@@ -274,6 +359,19 @@ async def _run_bridge(args: argparse.Namespace) -> int:
     def on_rx(event: Any) -> None:
         _emit(normalize_rx_log(getattr(event, "payload", {}) or {}))
 
+    def on_advert(event: Any) -> None:
+        norm = _normalize_node_payload(getattr(event, "payload", {}) or {})
+        if norm:
+            _emit({
+                "type": "advert",
+                "ts": _utc_now(),
+                "bot_pubkey": norm["public_key"],
+                "bot_name": norm["name"],
+                "lat": norm["lat"],
+                "lon": norm["lon"],
+                "node_type": norm["node_type"],
+            })
+
     def on_disc(_event: Any) -> None:
         _log("radio disconnected event received")
         disconnected_ev.set()
@@ -281,6 +379,10 @@ async def _run_bridge(args: argparse.Namespace) -> int:
     mc.subscribe(EventType.CHANNEL_MSG_RECV, on_chan)
     if hasattr(EventType, "RX_LOG_DATA"):
         mc.subscribe(EventType.RX_LOG_DATA, on_rx)
+    if hasattr(EventType, "NEW_CONTACT"):
+        mc.subscribe(EventType.NEW_CONTACT, on_advert)
+    if hasattr(EventType, "ADVERTISEMENT"):
+        mc.subscribe(EventType.ADVERTISEMENT, on_advert)
     if hasattr(EventType, "DISCONNECTED"):
         mc.subscribe(EventType.DISCONNECTED, on_disc)
     await mc.start_auto_message_fetching()

@@ -32,6 +32,7 @@ func (s *Server) setupRoutes() *http.ServeMux {
 	protected("/api/channels", s.handleChannels)
 	protected("/api/settings", s.handleSettings)
 	protected("/api/send", s.handleSend)
+	protected("/api/nodes", s.handleNodes)
 
 	// Dashboard — serves embedded static assets at GET /.
 	// Registered after API routes so /api/* takes priority in ServeMux.

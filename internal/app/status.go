@@ -24,6 +24,7 @@ type runnerSnapshot struct {
 	autoReconnect bool
 	attempts      int
 	channelsCount int
+	nodesCount    int
 }
 
 func (r *Runner) statusSnapshot() runnerSnapshot {
@@ -41,6 +42,10 @@ func (r *Runner) statusSnapshot() runnerSnapshot {
 	tr := r.transport
 	r.mu.RUnlock()
 
+	nodesCount := 0
+	if r.atlas != nil {
+		nodesCount = len(r.atlas.SnapshotNodes())
+	}
 	trOK := tr != nil && tr.Connected()
 	return runnerSnapshot{
 		connected:     selfOK && trOK,
@@ -50,6 +55,7 @@ func (r *Runner) statusSnapshot() runnerSnapshot {
 		autoReconnect: autoReconnect,
 		attempts:      attempts,
 		channelsCount: channelsCount,
+		nodesCount:    nodesCount,
 	}
 }
 
@@ -73,6 +79,7 @@ func (p *statusProvider) Health() map[string]interface{} {
 		"auto_reconnect":     snap.autoReconnect,
 		"reconnect_attempts": snap.attempts,
 		"channels_count":     snap.channelsCount,
+		"nodes_count":        snap.nodesCount,
 	}
 }
 
@@ -166,6 +173,13 @@ func (p *statusProvider) SendChannelMessage(channelIdx int, text string) error {
 		return api.ErrRadioDisconnected
 	}
 	return p.runner.SendChannelMessage(channelIdx, text)
+}
+
+func (p *statusProvider) Nodes() interface{} {
+	if p.runner == nil || p.runner.atlas == nil {
+		return []interface{}{}
+	}
+	return p.runner.atlas.SnapshotNodes()
 }
 
 // StatusProvider returns an api.StatusProvider for this runner.

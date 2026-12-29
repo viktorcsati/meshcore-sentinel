@@ -15,6 +15,7 @@ const (
 	EventAdvert     = "advert"
 	EventSelfInfo   = "self_info"
 	EventStatus     = "status"
+	EventNodesSync  = "nodes_sync"
 
 	CmdSendChannelMsg = "send_channel_msg"
 
@@ -31,26 +32,52 @@ type ChannelInfo struct {
 	Name string `json:"name"`
 }
 
+// NodeInfo describes a discovered MeshCore node/repeater from contacts or adverts.
+type NodeInfo struct {
+	PublicKey string  `json:"public_key"`
+	Name      string  `json:"name,omitempty"`
+	Lat       float64 `json:"lat,omitempty"`
+	Lon       float64 `json:"lon,omitempty"`
+	NodeType  int     `json:"node_type,omitempty"`
+}
+
+// HopLocation holds resolved physical location metadata for a message origin or path hop.
+type HopLocation struct {
+	Hash        string  `json:"hash,omitempty"`
+	NodeName    string  `json:"node_name,omitempty"`
+	Town        string  `json:"town,omitempty"`
+	Country     string  `json:"country,omitempty"`
+	CountryCode string  `json:"country_code,omitempty"`
+	Lat         float64 `json:"lat,omitempty"`
+	Lon         float64 `json:"lon,omitempty"`
+	DistanceKm  float64 `json:"distance_km,omitempty"`
+	Source      string  `json:"source,omitempty"`
+}
+
 // InboundEvent is one normalized NDJSON event emitted by meshcore_bridge.py.
 type InboundEvent struct {
 	Type            string        `json:"type"`
 	Timestamp       string        `json:"ts"`
 	SenderTimestamp int64         `json:"sender_timestamp,omitempty"`
 	ChannelIdx      int           `json:"channel_idx,omitempty"`
-	ChannelName  string        `json:"channel_name,omitempty"`
-	Sender       string        `json:"sender,omitempty"`
-	SenderPubKey string        `json:"sender_pubkey,omitempty"`
-	Text         string        `json:"text,omitempty"`
-	PathLen      int           `json:"path_len,omitempty"`
-	PathHashes   []string      `json:"path_hashes,omitempty"`
-	SNR          float64       `json:"snr,omitempty"`
-	RSSI         int           `json:"rssi,omitempty"`
-	PacketHex    string        `json:"packet_hex,omitempty"`
-	PacketHash   string        `json:"packet_hash,omitempty"`
-	BotName      string        `json:"bot_name,omitempty"`
-	BotPubKey    string        `json:"bot_pubkey,omitempty"`
-	Channels     []ChannelInfo `json:"channels,omitempty"`
-	Status       string        `json:"status,omitempty"`
+	ChannelName     string        `json:"channel_name,omitempty"`
+	Sender          string        `json:"sender,omitempty"`
+	SenderPubKey    string        `json:"sender_pubkey,omitempty"`
+	Text            string        `json:"text,omitempty"`
+	PathLen         int           `json:"path_len,omitempty"`
+	PathHashes      []string      `json:"path_hashes,omitempty"`
+	SNR             float64       `json:"snr,omitempty"`
+	RSSI            int           `json:"rssi,omitempty"`
+	PacketHex       string        `json:"packet_hex,omitempty"`
+	PacketHash      string        `json:"packet_hash,omitempty"`
+	BotName         string        `json:"bot_name,omitempty"`
+	BotPubKey       string        `json:"bot_pubkey,omitempty"`
+	Lat             float64       `json:"lat,omitempty"`
+	Lon             float64       `json:"lon,omitempty"`
+	NodeType        int           `json:"node_type,omitempty"`
+	Channels        []ChannelInfo `json:"channels,omitempty"`
+	Nodes           []NodeInfo    `json:"nodes,omitempty"`
+	Status          string        `json:"status,omitempty"`
 }
 
 // OutboundCommand is one NDJSON command written to meshcore_bridge.py stdin.
@@ -62,16 +89,18 @@ type OutboundCommand struct {
 
 // RecordedEvent is the portable NDJSON row written to data/events/YYYY-MM-DD.jsonl.
 type RecordedEvent struct {
-	SchemaVersion  int          `json:"schema_version"`
-	RecordedAt     string       `json:"recorded_at"`
-	Event          InboundEvent `json:"event"`
-	Hops           int          `json:"hops,omitempty"`
-	PathHashes     []string     `json:"path_hashes,omitempty"`
-	SNR            float64      `json:"snr,omitempty"`
-	RSSI           int          `json:"rssi,omitempty"`
-	Decision       string       `json:"decision,omitempty"`
-	ReplyText      string       `json:"reply_text,omitempty"`
-	SuppressReason string       `json:"suppress_reason,omitempty"`
+	SchemaVersion  int           `json:"schema_version"`
+	RecordedAt     string        `json:"recorded_at"`
+	Event          InboundEvent  `json:"event"`
+	Hops           int           `json:"hops,omitempty"`
+	PathHashes     []string      `json:"path_hashes,omitempty"`
+	SNR            float64       `json:"snr,omitempty"`
+	RSSI           int           `json:"rssi,omitempty"`
+	OriginLocation *HopLocation  `json:"origin_location,omitempty"`
+	PathLocations  []HopLocation `json:"path_locations,omitempty"`
+	Decision       string        `json:"decision,omitempty"`
+	ReplyText      string        `json:"reply_text,omitempty"`
+	SuppressReason string        `json:"suppress_reason,omitempty"`
 }
 
 // DecodeInbound parses one NDJSON line into an InboundEvent.

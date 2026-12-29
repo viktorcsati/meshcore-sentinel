@@ -11,6 +11,7 @@ type Context struct {
 	RSSI       int
 	BotName    string
 	BotPubKey  string
+	Origin     string
 }
 
 // Reply represents a candidate radio channel reply from a handler.

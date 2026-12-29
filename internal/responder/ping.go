@@ -110,6 +110,14 @@ func (h *PingHandler) Handle(ctx Context) (Reply, bool) {
 	if tmpl == "" {
 		tmpl = DefaultReplyTemplate
 	}
+	origin := strings.TrimSpace(ctx.Origin)
+	if origin == "" {
+		if ctx.Hops == 0 {
+			origin = "direct"
+		} else {
+			origin = "unknown"
+		}
+	}
 	replacer := strings.NewReplacer(
 		"{sender}", sender,
 		"{hops}", strconv.Itoa(ctx.Hops),
@@ -119,6 +127,7 @@ func (h *PingHandler) Handle(ctx Context) (Reply, bool) {
 		"{channel}", protocol.SanitizeASCII(ctx.Event.ChannelName, 32),
 		"{bot}", protocol.SanitizeASCII(ctx.BotName, 32),
 		"{text}", protocol.SanitizeASCII(ctx.Event.Text, cfg.MaxTriggerLen),
+		"{origin}", protocol.SanitizeASCII(origin, 40),
 	)
 	rendered := protocol.SanitizeASCII(replacer.Replace(tmpl), 0)
 	return Reply{

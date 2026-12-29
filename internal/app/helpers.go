@@ -12,6 +12,7 @@ import (
 
 	"github.com/viktorcsati/meshcore-sentinel/internal/config"
 	"github.com/viktorcsati/meshcore-sentinel/internal/correlator"
+	"github.com/viktorcsati/meshcore-sentinel/internal/geo"
 	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
 	"github.com/viktorcsati/meshcore-sentinel/internal/responder"
 	"github.com/viktorcsati/meshcore-sentinel/internal/safety"
@@ -32,6 +33,7 @@ type Runner struct {
 	correlator        *correlator.Correlator
 	collector         *storage.Collector
 	deduper           *messageDeduper
+	atlas             *geo.Atlas
 	sleepFunc         func(time.Duration)
 	backoffWait       func(ctx context.Context, d time.Duration) bool
 	nowFunc           func() time.Time
@@ -122,6 +124,7 @@ func buildRunner(cfg config.Config) (*Runner, error) {
 		correlator:       corr,
 		collector:        col,
 		deduper:          newMessageDeduper(cfg.Storage.DataDir),
+		atlas:            geo.NewAtlas(cfg.Storage.DataDir, cfg.Bridge.Mode != "mock"),
 		autoReconnect:    cfg.Bridge.AutoReconnect,
 		reconnectNotify:  make(chan struct{}, 1),
 		nowFunc:          time.Now,
@@ -150,6 +153,9 @@ func (r *Runner) jitter() time.Duration {
 
 // shutdown flushes the collector and closes any active transport.
 func (r *Runner) shutdown(ctx context.Context) error {
+	if r.atlas != nil {
+		r.atlas.Close()
+	}
 	r.collector.Flush()
 	r.collector.Close()
 	if tr := r.currentTransport(); tr != nil {
