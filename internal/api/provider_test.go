@@ -5,7 +5,9 @@ import (
 )
 
 // mockProvider is a test double for StatusProvider.
-type mockProvider struct{}
+type mockProvider struct {
+	eventsDir string
+}
 
 func (m *mockProvider) Health() map[string]interface{} {
 	return map[string]interface{}{"status": "ok"}
@@ -20,6 +22,9 @@ func (m *mockProvider) SummariesDir() string {
 }
 
 func (m *mockProvider) EventsDir() string {
+	if m.eventsDir != "" {
+		return m.eventsDir
+	}
 	return "/data/events"
 }
 

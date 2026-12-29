@@ -27,6 +27,7 @@ func (s *Server) setupRoutes() *http.ServeMux {
 	// Go 1.22 ServeMux requires wildcards to end with '/'. We register the prefix and let handleEvents parse the date.
 	protected("/api/events/", s.handleEvents)
 	protected("/api/bundle/latest.tar.gz", s.handleBundle)
+	protected("/api/dates", s.handleDates)
 
 	return mux
 }
