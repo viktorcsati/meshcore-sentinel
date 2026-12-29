@@ -145,3 +145,90 @@ func TestBundleExportAfterFlush(t *testing.T) {
 		}
 	}
 }
+
+func TestRunnerRunContextCancel(t *testing.T) {
+	cfg := config.Default()
+	cfg.Bridge.Mode = "mock"
+	cfg.ObserveOnly = true
+	cfg.API.Enabled = false
+	cfg.Storage.DataDir = t.TempDir()
+
+	r, err := NewRunner(cfg)
+	if err != nil {
+		t.Fatalf("NewRunner: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		cancel()
+	}()
+
+	err = r.Run(ctx)
+	if err != nil {
+		t.Errorf("Run returned error: %v", err)
+	}
+}
+
+func TestRunnerStatusProvider(t *testing.T) {
+	cfg := config.Default()
+	cfg.Bridge.Mode = "mock"
+	cfg.ObserveOnly = true
+	cfg.API.Enabled = false
+	cfg.Storage.DataDir = t.TempDir()
+
+	r, err := NewRunner(cfg)
+	if err != nil {
+		t.Fatalf("NewRunner: %v", err)
+	}
+
+	sp := r.StatusProvider()
+	if sp == nil {
+		t.Fatal("StatusProvider returned nil")
+	}
+
+	health := sp.Health()
+	if health["bot_name"] != cfg.BotName {
+		t.Errorf("expected bot_name=%s, got %v", cfg.BotName, health["bot_name"])
+	}
+
+	stats := sp.StorageStats()
+	if stats == nil {
+		t.Error("StorageStats returned nil")
+	}
+
+	sumDir := sp.SummariesDir()
+	if sumDir == "" {
+		t.Error("SummariesDir returned empty string")
+	}
+
+	evDir := sp.EventsDir()
+	if evDir == "" {
+		t.Error("EventsDir returned empty string")
+	}
+}
+
+func TestRunnerHandleEventTypes(t *testing.T) {
+	cfg := config.Default()
+	cfg.Bridge.Mode = "mock"
+	cfg.ObserveOnly = true
+	cfg.API.Enabled = false
+	cfg.Storage.DataDir = t.TempDir()
+
+	r, err := NewRunner(cfg)
+	if err != nil {
+		t.Fatalf("NewRunner: %v", err)
+	}
+
+	ev1 := protocol.InboundEvent{Type: "self_info", BotName: "TestBot"}
+	r.handleEvent(ev1)
+
+	ev2 := protocol.InboundEvent{Type: "rx_log_data", ChannelName: "#ping"}
+	r.handleEvent(ev2)
+
+	ev3 := protocol.InboundEvent{Type: "channel_msg", ChannelName: "#ping", Sender: "alice", Text: "ping"}
+	r.handleEvent(ev3)
+
+	ev4 := protocol.InboundEvent{Type: "unknown_type"}
+	r.handleEvent(ev4)
+}
