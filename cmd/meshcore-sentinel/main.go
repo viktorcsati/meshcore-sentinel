@@ -1,19 +1,22 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/viktorcsati/meshcore-sentinel/internal/api"
+	"github.com/viktorcsati/meshcore-sentinel/internal/app"
 	"github.com/viktorcsati/meshcore-sentinel/internal/config"
 )
 
-const version = "0.1.0-scaffold"
+const version = "0.1.0"
 
 func main() {
-	cfgPath := flag.String("config", "config.json", "Path to JSON config file")
+	cfgPath := flag.String("config", "", "Path to JSON config file")
 	dryRun := flag.Bool("dry-run", false, "Force observe_only=true (zero RF transmit)")
 	checkCfg := flag.Bool("check-config", false, "Validate config and exit")
 	showVer := flag.Bool("version", false, "Print version and exit")
@@ -26,17 +29,12 @@ func main() {
 
 	cfg := config.Default()
 	if *cfgPath != "" {
-		if _, err := os.Stat(*cfgPath); err == nil {
-			loaded, err := config.Load(*cfgPath)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "config error: %v\n", err)
-				os.Exit(1)
-			}
-			cfg = loaded
-		} else if *checkCfg {
-			fmt.Fprintf(os.Stderr, "config not found: %s\n", *cfgPath)
+		loaded, err := config.Load(*cfgPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 			os.Exit(1)
 		}
+		cfg = loaded
 	}
 	if *dryRun {
 		cfg.ObserveOnly = true
@@ -51,10 +49,35 @@ func main() {
 		return
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	runner, err := app.NewRunner(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "runner error: %v\n", err)
+		os.Exit(1)
+	}
+
+	var apiSrv *api.Server
+	if cfg.API.Enabled {
+		apiSrv = api.NewServer(runner.StatusProvider(), cfg.API.BearerToken)
+		go func() {
+			if err := apiSrv.Start(cfg.API.Listen); err != nil {
+				fmt.Fprintf(os.Stderr, "API server error: %v\n", err)
+			}
+		}()
+	}
+
 	fmt.Printf("meshcore-sentinel %s starting (bot=%s mode=%s observe_only=%v capture=%s api=%s)\n",
 		version, cfg.BotName, cfg.Bridge.Mode, cfg.ObserveOnly, cfg.CaptureMode, cfg.API.Listen)
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	sig := <-sigCh
-	fmt.Printf("meshcore-sentinel stopping on %s\n", sig)
+
+	if err := runner.Run(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "runner error: %v\n", err)
+	}
+
+	if apiSrv != nil {
+		apiSrv.Shutdown(context.Background())
+	}
+
+	fmt.Println("meshcore-sentinel stopped")
 }
