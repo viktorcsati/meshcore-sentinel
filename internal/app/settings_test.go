@@ -64,13 +64,13 @@ func TestUpdateSettingsLiveToggleAndPersistence(t *testing.T) {
 		"observe_only":     false,
 		"allowed_channels": []interface{}{"#test-ch"},
 		"triggers":         []interface{}{"!check"},
-		"reply_template":   "CustomPong @{sender} | {channel} | {snr}dB",
+		"reply_template":   "CustomPong @{sender} | {channel} | {text}",
 		"max_reply_bytes":  float64(120),
 	})
 	if err != nil {
 		t.Fatalf("UpdateSettings: %v", err)
 	}
-	if updated["observe_only"] != false || updated["config_persisted"] != true || updated["reply_template"] != "CustomPong @{sender} | {channel} | {snr}dB" {
+	if updated["observe_only"] != false || updated["config_persisted"] != true || updated["reply_template"] != "CustomPong @{sender} | {channel} | {text}" {
 		t.Fatalf("unexpected updated settings: %+v", updated)
 	}
 	if r.StatusProvider().Health()["observe_only"] != false {
@@ -88,9 +88,9 @@ func TestUpdateSettingsLiveToggleAndPersistence(t *testing.T) {
 
 	// Trigger on newly configured channel & trigger must emit custom TX now.
 	r.handleChannelMsg(protocol.InboundEvent{
-		Type: protocol.EventChannelMsg, ChannelIdx: 3, ChannelName: "#test-ch", Sender: "bob", Text: "!check", SNR: 4.5,
+		Type: protocol.EventChannelMsg, ChannelIdx: 3, ChannelName: "#test-ch", Sender: "bob", Text: "!check",
 	})
-	if sent := mockTr.Sent(); len(sent) != 1 || sent[0].ChannelIdx != 3 || sent[0].Text != "CustomPong @bob | #test-ch | 4.5dB" {
+	if sent := mockTr.Sent(); len(sent) != 1 || sent[0].ChannelIdx != 3 || sent[0].Text != "CustomPong @bob | #test-ch | !check" {
 		t.Fatalf("expected 1 custom live TX on slot 3 after settings update, got %+v", sent)
 	}
 }
