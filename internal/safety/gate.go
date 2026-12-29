@@ -1,6 +1,7 @@
 package safety
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -93,23 +94,42 @@ func MatchTrigger(text string, triggers []string, maxLen int) bool {
 	return false
 }
 
+// IsChannelAllowed reports whether the named channel is in the auto-reply allowlist.
+func (g *Gate) IsChannelAllowed(name string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.channelAllowed(name)
+}
+
 // Evaluate applies the ordered safety checks and returns a decision string.
 func (g *Gate) Evaluate(event protocol.InboundEvent) string {
+	decision, _ := g.EvaluateWithReason(event)
+	return decision
+}
+
+// EvaluateWithReason applies the ordered safety checks and returns (decision, suppressReason).
+func (g *Gate) EvaluateWithReason(event protocol.InboundEvent) (string, string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.clock()
 
-	if event.Type != protocol.EventChannelMsg || !g.channelAllowed(event.ChannelName) {
-		return protocol.DecisionIgnored
+	if event.Type != protocol.EventChannelMsg {
+		return protocol.DecisionIgnored, "non_channel_event"
 	}
-	if g.isSelf(event) || hasLoopMarker(event.Text) {
-		return protocol.DecisionSuppressedLoop
+	if !g.channelAllowed(event.ChannelName) {
+		return protocol.DecisionIgnored, "monitor_only"
+	}
+	if g.isSelf(event) {
+		return protocol.DecisionSuppressedLoop, "self_message"
+	}
+	if hasLoopMarker(event.Text) {
+		return protocol.DecisionSuppressedLoop, "loop_marker"
 	}
 	if !MatchTrigger(event.Text, g.cfg.Triggers, g.cfg.MaxTriggerLen) {
-		return protocol.DecisionIgnored
+		return protocol.DecisionIgnored, "not_trigger"
 	}
 	if event.PathLen > g.cfg.MaxResponseHops {
-		return protocol.DecisionIgnored
+		return protocol.DecisionIgnored, fmt.Sprintf("hops_exceeded_%d>%d", event.PathLen, g.cfg.MaxResponseHops)
 	}
 
 	dedupKey := event.PacketHash
@@ -118,11 +138,17 @@ func (g *Gate) Evaluate(event protocol.InboundEvent) string {
 	}
 	senderKey := event.Sender + "|" + event.SenderPubKey
 	channelKey := event.ChannelName
-	if g.recent(g.dedup, dedupKey, now, g.cfg.DedupWindowSec) ||
-		g.recent(g.senders, senderKey, now, g.cfg.SenderCooldownSec) ||
-		g.recent(g.channels, channelKey, now, g.cfg.ChannelSpacingSec) ||
-		g.overTxCaps(now) {
-		return protocol.DecisionSuppressedCooldown
+	if g.recent(g.dedup, dedupKey, now, g.cfg.DedupWindowSec) {
+		return protocol.DecisionSuppressedCooldown, "dedup_window"
+	}
+	if g.recent(g.senders, senderKey, now, g.cfg.SenderCooldownSec) {
+		return protocol.DecisionSuppressedCooldown, "sender_cooldown"
+	}
+	if g.recent(g.channels, channelKey, now, g.cfg.ChannelSpacingSec) {
+		return protocol.DecisionSuppressedCooldown, "channel_spacing"
+	}
+	if g.overTxCaps(now) {
+		return protocol.DecisionSuppressedCooldown, "tx_cap_reached"
 	}
 
 	g.dedup[dedupKey] = now
@@ -131,9 +157,9 @@ func (g *Gate) Evaluate(event protocol.InboundEvent) string {
 	g.txLog = append(g.txLog, now)
 
 	if g.observeOnly {
-		return protocol.DecisionDryRun
+		return protocol.DecisionDryRun, "observe_only"
 	}
-	return protocol.DecisionReplied
+	return protocol.DecisionReplied, ""
 }
 
 func (g *Gate) recent(m map[string]time.Time, key string, now time.Time, windowSec int) bool {

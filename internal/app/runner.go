@@ -146,10 +146,20 @@ func (r *Runner) handleChannelMsg(ev protocol.InboundEvent) {
 		return
 	}
 	if ev.SenderTimestamp > 0 && now.Unix()-ev.SenderTimestamp > 120 {
-		rec := r.makeRecordedEvent(ev, match, "ignored_stale", "")
-		rec.SuppressReason = "stale_backlog"
+		decision := ""
+		reason := ""
+		if r.gate.IsChannelAllowed(ev.ChannelName) {
+			decision = "ignored_stale"
+			reason = "stale_backlog"
+		}
+		rec := r.makeRecordedEvent(ev, match, decision, "")
+		rec.SuppressReason = reason
 		if r.atlas != nil {
-			originLoc, pathLocs := r.atlas.ResolvePath(ev.Sender, ev.SenderPubKey, ev.PathHashes)
+			pathHashes := ev.PathHashes
+			if match != nil && match.Matched && len(match.PathHashes) > 0 {
+				pathHashes = match.PathHashes
+			}
+			originLoc, pathLocs := r.atlas.ResolvePath(ev.Sender, ev.SenderPubKey, pathHashes)
 			rec.OriginLocation = originLoc
 			rec.PathLocations = pathLocs
 		}
@@ -189,12 +199,19 @@ func (r *Runner) handleChannelMsg(ev protocol.InboundEvent) {
 	}
 
 	reply, matched := r.registry.Dispatch(ctx)
-	decision := r.gate.Evaluate(ev)
+	decision, reason := r.gate.EvaluateWithReason(ev)
+	recordedDecision := decision
+	recordedReason := reason
+	if reason == "monitor_only" {
+		recordedDecision = ""
+		recordedReason = ""
+	}
 
-	rec := r.makeRecordedEvent(ev, match, decision, "")
+	rec := r.makeRecordedEvent(ev, match, recordedDecision, "")
+	rec.SuppressReason = recordedReason
 	rec.OriginLocation = originLoc
 	rec.PathLocations = pathLocs
-	if matched {
+	if matched && (decision == protocol.DecisionReplied || decision == protocol.DecisionDryRun) {
 		rec.ReplyText = reply.Text
 	}
 	r.recordEvent(rec)

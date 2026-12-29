@@ -152,3 +152,48 @@ func TestGate_HourlyTxCap(t *testing.T) {
 	now = t0.Add(122 * time.Second)
 	want(t, g, pingEv("C", "ping", "h3"), protocol.DecisionSuppressedCooldown)
 }
+
+func TestGate_EvaluateWithReason(t *testing.T) {
+	now := t0
+	cfg := liveCfg()
+	cfg.BotName = "NHPing"
+	cfg.Safety.MaxTXPer10Min = 2
+	g := NewGate(cfg, fixedClock(&now))
+
+	wantReason := func(ev protocol.InboundEvent, expDec, expReason string) {
+		t.Helper()
+		dec, reason := g.EvaluateWithReason(ev)
+		if dec != expDec || reason != expReason {
+			t.Fatalf("EvaluateWithReason(%+v) = (%q, %q), want (%q, %q)", ev, dec, reason, expDec, expReason)
+		}
+	}
+
+	nonCh := pingEv("Alice", "ping", "h0")
+	nonCh.ChannelName = "#hungary"
+	wantReason(nonCh, protocol.DecisionIgnored, "monitor_only")
+
+	wantReason(pingEv("nhping", "ping", "h1"), protocol.DecisionSuppressedLoop, "self_message")
+	wantReason(pingEv("Alice", "pong", "h2"), protocol.DecisionSuppressedLoop, "loop_marker")
+	wantReason(pingEv("Alice", "hello there", "h3"), protocol.DecisionIgnored, "not_trigger")
+
+	far := pingEv("Alice", "ping", "h4")
+	far.PathLen = 7
+	wantReason(far, protocol.DecisionIgnored, "hops_exceeded_7>6")
+
+	wantReason(pingEv("Alice", "ping", "h5"), protocol.DecisionReplied, "")
+	wantReason(pingEv("Alice", "ping", "h5"), protocol.DecisionSuppressedCooldown, "dedup_window")
+	wantReason(pingEv("Alice", "ping", "h6"), protocol.DecisionSuppressedCooldown, "sender_cooldown")
+	wantReason(pingEv("Bob", "ping", "h7"), protocol.DecisionSuppressedCooldown, "channel_spacing")
+
+	now = t0.Add(16 * time.Second)
+	wantReason(pingEv("Bob", "ping", "h8"), protocol.DecisionReplied, "")
+	now = t0.Add(32 * time.Second)
+	wantReason(pingEv("Carol", "ping", "h9"), protocol.DecisionSuppressedCooldown, "tx_cap_reached")
+
+	obsCfg := config.Default()
+	gObs := NewGate(obsCfg, fixedClock(&now))
+	dec, reason := gObs.EvaluateWithReason(pingEv("Dave", "ping", "h10"))
+	if dec != protocol.DecisionDryRun || reason != "observe_only" {
+		t.Fatalf("observe mode = (%q, %q), want (%q, %q)", dec, reason, protocol.DecisionDryRun, "observe_only")
+	}
+}

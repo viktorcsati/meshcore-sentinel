@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -248,4 +249,35 @@ func TestRunnerHandleEventTypes(t *testing.T) {
 
 	ev4 := protocol.InboundEvent{Type: "unknown_type"}
 	r.handleEvent(ev4)
+}
+
+func TestMonitorOnlyChannelOmitsIgnoredDecision(t *testing.T) {
+	r, mockTr := newTestRunner(t, false)
+	r.handleChannelMsg(protocol.InboundEvent{
+		Type: protocol.EventChannelMsg, ChannelName: "#hungary", Sender: "Spartan088", Text: "Sziasztok!",
+	})
+	r.handleChannelMsg(protocol.InboundEvent{
+		Type: protocol.EventChannelMsg, ChannelName: "#ping", Sender: "Zdeno OM4AZL", Text: "ping", PathLen: 9,
+	})
+	if sent := mockTr.Sent(); len(sent) != 0 {
+		t.Fatalf("expected 0 TX, got %d", len(sent))
+	}
+
+	lines := r.collector.BufferedLinesForDate(time.Now().UTC().Format("2006-01-02"))
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 buffered records, got %d", len(lines))
+	}
+	var rec0, rec1 protocol.RecordedEvent
+	if err := json.Unmarshal([]byte(lines[0]), &rec0); err != nil {
+		t.Fatalf("unmarshal rec0: %v", err)
+	}
+	if rec0.Decision != "" || rec0.SuppressReason != "" || rec0.ReplyText != "" {
+		t.Errorf("monitor-only record = (dec=%q, reason=%q, reply=%q), want all empty", rec0.Decision, rec0.SuppressReason, rec0.ReplyText)
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &rec1); err != nil {
+		t.Fatalf("unmarshal rec1: %v", err)
+	}
+	if rec1.Decision != protocol.DecisionIgnored || rec1.SuppressReason != "hops_exceeded_9>6" || rec1.ReplyText != "" {
+		t.Errorf("far #ping record = (dec=%q, reason=%q, reply=%q), want (ignored, hops_exceeded_9>6, '')", rec1.Decision, rec1.SuppressReason, rec1.ReplyText)
+	}
 }
