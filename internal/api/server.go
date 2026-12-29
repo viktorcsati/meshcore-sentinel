@@ -28,6 +28,7 @@ func (s *Server) setupRoutes() *http.ServeMux {
 	protected("/api/events/", s.handleEvents)
 	protected("/api/bundle/latest.tar.gz", s.handleBundle)
 	protected("/api/dates", s.handleDates)
+	protected("/api/reconnect", s.handleReconnect)
 
 	// Dashboard — serves embedded static assets at GET /.
 	// Registered after API routes so /api/* takes priority in ServeMux.

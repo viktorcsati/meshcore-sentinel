@@ -20,6 +20,9 @@ func TestDefaultInvariants(t *testing.T) {
 	if cfg.Safety.MaxResponseHops != 6 || cfg.Safety.MaxReplyBytes != 135 {
 		t.Fatalf("unexpected safety defaults: %+v", cfg.Safety)
 	}
+	if !cfg.Bridge.AutoReconnect || cfg.Bridge.ReconnectMinSec != 5 || cfg.Bridge.ReconnectMaxSec != 60 {
+		t.Fatalf("unexpected bridge reconnect defaults: %+v", cfg.Bridge)
+	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Default() failed validation: %v", err)
 	}

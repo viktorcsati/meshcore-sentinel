@@ -8,38 +8,45 @@ import (
 	"github.com/viktorcsati/meshcore-sentinel/internal/storage"
 )
 
-// StatusProvider implements api.StatusProvider for the Runner.
+// StatusProvider implements api.StatusProvider and api.ReconnectController for the Runner.
 type statusProvider struct {
 	runner    *Runner
 	cfg       config.Config
 	collector *storage.Collector
 }
 
-func (r *Runner) statusSnapshot() (connected bool, botName string) {
+func (r *Runner) statusSnapshot() (connected bool, botName string, autoReconnect bool, attempts int) {
 	r.mu.RLock()
 	selfOK := r.selfInfoReceived
 	botName = r.liveBotName
+	autoReconnect = r.autoReconnect
+	attempts = r.reconnectAttempts
+	tr := r.transport
 	r.mu.RUnlock()
 	if botName == "" {
 		botName = r.cfg.BotName
 	}
-	trOK := r.transport != nil && r.transport.Connected()
-	return selfOK && trOK, botName
+	trOK := tr != nil && tr.Connected()
+	return selfOK && trOK, botName, autoReconnect, attempts
 }
 
 func (p *statusProvider) Health() map[string]interface{} {
 	connected := false
 	botName := p.cfg.BotName
+	autoReconnect := p.cfg.Bridge.AutoReconnect
+	attempts := 0
 	if p.runner != nil {
-		connected, botName = p.runner.statusSnapshot()
+		connected, botName, autoReconnect, attempts = p.runner.statusSnapshot()
 	}
 	return map[string]interface{}{
-		"status":          "ok",
-		"bot_name":        botName,
-		"mode":            p.cfg.Bridge.Mode,
-		"observe_only":    p.cfg.ObserveOnly,
-		"capture_mode":    p.cfg.CaptureMode,
-		"radio_connected": connected,
+		"status":             "ok",
+		"bot_name":           botName,
+		"mode":               p.cfg.Bridge.Mode,
+		"observe_only":       p.cfg.ObserveOnly,
+		"capture_mode":       p.cfg.CaptureMode,
+		"radio_connected":    connected,
+		"auto_reconnect":     autoReconnect,
+		"reconnect_attempts": attempts,
 	}
 }
 
@@ -72,6 +79,25 @@ func (p *statusProvider) SummariesDir() string {
 
 func (p *statusProvider) EventsDir() string {
 	return filepath.Join(p.cfg.Storage.DataDir, "events")
+}
+
+func (p *statusProvider) AutoReconnect() bool {
+	if p.runner == nil {
+		return false
+	}
+	return p.runner.AutoReconnectEnabled()
+}
+
+func (p *statusProvider) SetAutoReconnect(enabled bool) {
+	if p.runner != nil {
+		p.runner.SetAutoReconnect(enabled)
+	}
+}
+
+func (p *statusProvider) TriggerReconnect() {
+	if p.runner != nil {
+		p.runner.TriggerReconnect()
+	}
 }
 
 // StatusProvider returns an api.StatusProvider for this runner.

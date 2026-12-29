@@ -146,6 +146,33 @@ async def _discover_channels_async(mc: Any) -> Dict[int, str]:
     return channels
 
 
+async def _keepalive_loop(
+    mc: Any,
+    disconnected_ev: asyncio.Event,
+    interval_sec: float = 30.0,
+    probe_timeout: float = 5.0,
+    max_failures: int = 2,
+) -> None:
+    """Detect silent serial hijacks (e.g. BLE client takeover) and trigger clean exit."""
+    failures = 0
+    while not disconnected_ev.is_set():
+        await asyncio.sleep(interval_sec)
+        if disconnected_ev.is_set():
+            break
+        try:
+            res = mc.commands.get_channel(0)
+            if inspect.isawaitable(res):
+                await asyncio.wait_for(res, timeout=probe_timeout)
+            failures = 0
+        except Exception as exc:
+            failures += 1
+            _log(f"radio keepalive probe failed ({failures}/{max_failures}): {exc}")
+            if failures >= max_failures:
+                _log("radio keepalive failed; disconnecting")
+                disconnected_ev.set()
+                break
+
+
 async def _run_bridge(args: argparse.Namespace) -> int:
     try:
         from meshcore import MeshCore, EventType
@@ -155,7 +182,7 @@ async def _run_bridge(args: argparse.Namespace) -> int:
         return 2
 
     if args.serial:
-        mc = await MeshCore.create_serial(args.serial, baudrate=args.baud, auto_reconnect=True)
+        mc = await MeshCore.create_serial(args.serial, baudrate=args.baud, auto_reconnect=False)
     elif args.ble:
         mc = await MeshCore.create_ble(args.ble)
     elif args.tcp:
@@ -181,21 +208,39 @@ async def _run_bridge(args: argparse.Namespace) -> int:
     })
     _emit({"type": "status", "ts": _utc_now(), "status": "connected"})
 
+    disconnected_ev = asyncio.Event()
+
     def on_chan(event: Any) -> None:
         _emit(normalize_channel_msg(getattr(event, "payload", {}) or {}, channel_map))
 
     def on_rx(event: Any) -> None:
         _emit(normalize_rx_log(getattr(event, "payload", {}) or {}))
 
+    def on_disc(_event: Any) -> None:
+        _log("radio disconnected event received")
+        disconnected_ev.set()
+
     mc.subscribe(EventType.CHANNEL_MSG_RECV, on_chan)
     if hasattr(EventType, "RX_LOG_DATA"):
         mc.subscribe(EventType.RX_LOG_DATA, on_rx)
+    if hasattr(EventType, "DISCONNECTED"):
+        mc.subscribe(EventType.DISCONNECTED, on_disc)
     await mc.start_auto_message_fetching()
 
     loop = asyncio.get_running_loop()
+    keepalive_task = asyncio.create_task(_keepalive_loop(mc, disconnected_ev))
+    exit_code = 0
     try:
-        while True:
-            line = await loop.run_in_executor(None, sys.stdin.readline)
+        disc_task = asyncio.create_task(disconnected_ev.wait())
+        while not disconnected_ev.is_set():
+            read_task = asyncio.create_task(loop.run_in_executor(None, sys.stdin.readline))
+            done, _ = await asyncio.wait({read_task, disc_task}, return_when=asyncio.FIRST_COMPLETED)
+            if disc_task in done:
+                if not read_task.done():
+                    read_task.cancel()
+                exit_code = 1
+                break
+            line = read_task.result()
             if not line:
                 break
             try:
@@ -204,9 +249,17 @@ async def _run_bridge(args: argparse.Namespace) -> int:
                     await mc.commands.send_chan_msg(cmd["channel_idx"], cmd["text"])
             except Exception as exc:
                 _log(f"command error: {exc}")
+        if not disc_task.done():
+            disc_task.cancel()
     finally:
+        disconnected_ev.set()
+        keepalive_task.cancel()
+        try:
+            await keepalive_task
+        except asyncio.CancelledError:
+            pass
         await mc.disconnect()
-    return 0
+    return exit_code
 
 
 def main() -> int:

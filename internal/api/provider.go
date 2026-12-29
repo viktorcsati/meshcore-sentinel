@@ -13,6 +13,14 @@ type StatusProvider interface {
 	EventsDir() string
 }
 
+// ReconnectController is an optional interface implemented by providers that support
+// toggling background radio auto-reconnection and triggering immediate reconnects.
+type ReconnectController interface {
+	AutoReconnect() bool
+	SetAutoReconnect(enabled bool)
+	TriggerReconnect()
+}
+
 // Server holds dependencies for the read-only LAN HTTP export API.
 type Server struct {
 	provider    StatusProvider

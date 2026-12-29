@@ -26,13 +26,16 @@ type Config struct {
 
 // BridgeConfig controls the supervised meshcore_py stdio child process.
 type BridgeConfig struct {
-	Command    string `json:"command"`
-	Script     string `json:"script"`
-	Mode       string `json:"mode"`
-	SerialPort string `json:"serial_port"`
-	BaudRate   int    `json:"baud_rate"`
-	BLEAddress string `json:"ble_address"`
-	TCPAddress string `json:"tcp_address"`
+	Command         string `json:"command"`
+	Script          string `json:"script"`
+	Mode            string `json:"mode"`
+	SerialPort      string `json:"serial_port"`
+	BaudRate        int    `json:"baud_rate"`
+	BLEAddress      string `json:"ble_address"`
+	TCPAddress      string `json:"tcp_address"`
+	AutoReconnect   bool   `json:"auto_reconnect"`
+	ReconnectMinSec int    `json:"reconnect_min_sec"`
+	ReconnectMaxSec int    `json:"reconnect_max_sec"`
 }
 
 // SafetyConfig defines trigger matching, reply bounds, and EU_868 TX rate limits.
@@ -79,11 +82,14 @@ func Default() Config {
 		LogOtherChannels: true,
 		AllowedChannels:  []string{"#ping"},
 		Bridge: BridgeConfig{
-			Command:    "python3",
-			Script:     "bridge/meshcore_bridge.py",
-			Mode:       "serial",
-			SerialPort: "/dev/ttyUSB0",
-			BaudRate:   115200,
+			Command:         "python3",
+			Script:          "bridge/meshcore_bridge.py",
+			Mode:            "serial",
+			SerialPort:      "/dev/ttyUSB0",
+			BaudRate:        115200,
+			AutoReconnect:   true,
+			ReconnectMinSec: 5,
+			ReconnectMaxSec: 60,
 		},
 		Safety: SafetyConfig{
 			Triggers:          []string{"ping", "ping?", "!ping", "test", "test?", "echo", "check", "radio check"},
@@ -141,6 +147,9 @@ func (c Config) Validate() error {
 	mode := strings.ToLower(strings.TrimSpace(c.Bridge.Mode))
 	if mode != "serial" && mode != "ble" && mode != "tcp" && mode != "mock" {
 		return fmt.Errorf("invalid bridge.mode %q (want serial, ble, tcp, or mock)", c.Bridge.Mode)
+	}
+	if c.Bridge.ReconnectMinSec < 0 || c.Bridge.ReconnectMaxSec < 0 || (c.Bridge.ReconnectMaxSec > 0 && c.Bridge.ReconnectMinSec > c.Bridge.ReconnectMaxSec) {
+		return errors.New("bridge reconnect_min_sec and reconnect_max_sec range invalid")
 	}
 	if c.Safety.MaxReplyBytes < 32 || c.Safety.MaxReplyBytes > 150 {
 		return fmt.Errorf("safety.max_reply_bytes must be 32..150 (got %d)", c.Safety.MaxReplyBytes)

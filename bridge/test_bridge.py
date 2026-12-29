@@ -201,5 +201,20 @@ class TestDiscoverChannels(unittest.TestCase):
         result = asyncio.run(bridge._discover_channels_async(MockMC()))
         self.assertEqual(result, {0: "Public", 5: "#ping"})
 
+    def test_keepalive_sets_disconnected_after_two_failures(self):
+        class FailingCommands:
+            async def get_channel(self, idx):
+                raise TimeoutError("radio busy in BLE session")
+
+        class MockMC:
+            commands = FailingCommands()
+
+        async def run_test():
+            ev = asyncio.Event()
+            await bridge._keepalive_loop(MockMC(), ev, interval_sec=0.001, probe_timeout=0.05, max_failures=2)
+            return ev.is_set()
+
+        self.assertTrue(asyncio.run(run_test()))
+
 if __name__ == "__main__":
     unittest.main()

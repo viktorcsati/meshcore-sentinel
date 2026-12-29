@@ -52,8 +52,45 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"capture_mode":    health["capture_mode"],
 		"storage":         storage,
 	}
+	for _, k := range []string{"bot_name", "auto_reconnect", "reconnect_attempts"} {
+		if v, ok := health[k]; ok {
+			response[k] = v
+		}
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(response)
+}
+
+// handleReconnect toggles background auto-reconnection or triggers an immediate retry.
+func (s *Server) handleReconnect(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	ctrl, ok := s.provider.(ReconnectController)
+	if !ok {
+		writeJSONError(w, http.StatusNotImplemented, "reconnect control unsupported")
+		return
+	}
+
+	var req struct {
+		Enabled *bool `json:"enabled"`
+		Now     bool  `json:"now"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil && err.Error() != "EOF" {
+		writeJSONError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if req.Enabled != nil {
+		ctrl.SetAutoReconnect(*req.Enabled)
+	}
+	if req.Now {
+		ctrl.TriggerReconnect()
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]bool{"auto_reconnect": ctrl.AutoReconnect()})
 }

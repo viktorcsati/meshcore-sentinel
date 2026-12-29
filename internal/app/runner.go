@@ -17,7 +17,11 @@ func NewRunner(cfg config.Config) (*Runner, error) {
 }
 
 // Run blocks until ctx is cancelled, processing events from transport.Events().
+// When a transportFactory is configured, Run supervises reconnects automatically.
 func (r *Runner) Run(ctx context.Context) error {
+	if r.transportFactory != nil {
+		return r.runSupervised(ctx)
+	}
 	events := r.transport.Events()
 	for {
 		select {
@@ -108,7 +112,11 @@ func (r *Runner) sendTX(reply responder.Reply) {
 		ChannelIdx: reply.ChannelIdx,
 		Text:       reply.Text,
 	}
-	err := r.transport.Send(context.Background(), cmd)
+	tr := r.currentTransport()
+	if tr == nil {
+		return
+	}
+	err := tr.Send(context.Background(), cmd)
 	if err != nil {
 		fmt.Printf("TX send error: %v\n", err)
 	}

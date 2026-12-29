@@ -22,16 +22,21 @@ import (
 // Runner is the central orchestrator wiring transport, safety gate, responder registry,
 // correlator, and collector into a single interruptible event loop.
 type Runner struct {
-	cfg              config.Config
-	transport        transport.Transport
-	gate             *safety.Gate
-	registry         *responder.Registry
-	correlator       *correlator.Correlator
-	collector        *storage.Collector
-	sleepFunc        func(time.Duration)
-	mu               sync.RWMutex
-	selfInfoReceived bool
-	liveBotName      string
+	cfg               config.Config
+	transport         transport.Transport
+	transportFactory  func() (transport.Transport, error)
+	gate              *safety.Gate
+	registry          *responder.Registry
+	correlator        *correlator.Correlator
+	collector         *storage.Collector
+	sleepFunc         func(time.Duration)
+	backoffWait       func(ctx context.Context, d time.Duration) bool
+	mu                sync.RWMutex
+	selfInfoReceived  bool
+	liveBotName       string
+	autoReconnect     bool
+	reconnectAttempts int
+	reconnectNotify   chan struct{}
 }
 
 // buildBridgeArgs constructs CLI arguments for meshcore_bridge.py from cfg.Bridge.
@@ -64,16 +69,17 @@ func buildRunner(cfg config.Config) (*Runner, error) {
 	}
 
 	var tr transport.Transport
+	var trFactory func() (transport.Transport, error)
 	switch cfg.Bridge.Mode {
 	case "mock":
 		tr = transport.NewMockTransport(64)
 	default:
-		var err error
-		tr, err = transport.NewSubprocessTransport(cfg.Bridge.Command, buildBridgeArgs(cfg.Bridge), func(line string) {
-			fmt.Fprintf(os.Stderr, "[bridge] %s\n", line)
-		})
-		if err != nil {
-			return nil, err
+		args := buildBridgeArgs(cfg.Bridge)
+		cmd := cfg.Bridge.Command
+		trFactory = func() (transport.Transport, error) {
+			return transport.NewSubprocessTransport(cmd, args, func(line string) {
+				fmt.Fprintf(os.Stderr, "[bridge] %s\n", line)
+			})
 		}
 	}
 
@@ -91,12 +97,15 @@ func buildRunner(cfg config.Config) (*Runner, error) {
 	reg.Register(responder.NewPingHandler(pingCfg))
 
 	return &Runner{
-		cfg:        cfg,
-		transport:  tr,
-		gate:       gate,
-		registry:   reg,
-		correlator: corr,
-		collector:  col,
+		cfg:              cfg,
+		transport:        tr,
+		transportFactory: trFactory,
+		gate:             gate,
+		registry:         reg,
+		correlator:       corr,
+		collector:        col,
+		autoReconnect:    cfg.Bridge.AutoReconnect,
+		reconnectNotify:  make(chan struct{}, 1),
 		sleepFunc: func(d time.Duration) {
 			time.Sleep(d)
 		},
@@ -113,11 +122,14 @@ func (r *Runner) jitter() time.Duration {
 	return time.Duration(min+rand.Intn(max-min+1)) * time.Millisecond
 }
 
-// shutdown flushes the collector and closes the transport.
+// shutdown flushes the collector and closes any active transport.
 func (r *Runner) shutdown(ctx context.Context) error {
 	r.collector.Flush()
 	r.collector.Close()
-	return r.transport.Close()
+	if tr := r.currentTransport(); tr != nil {
+		return tr.Close()
+	}
+	return nil
 }
 
 // recordEvent adds a RecordedEvent to the collector.

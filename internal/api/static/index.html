@@ -23,10 +23,13 @@ label{margin-right:1rem}
 
 <section id="status">
 <h2>Status</h2>
+<p>Bot: <span id="bot-name">—</span></p>
 <p>Radio Connected: <span id="radio-connected">—</span></p>
 <p>Mode: <span id="mode-display">—</span></p>
 <p>Capture Mode: <span id="capture-mode">—</span></p>
 <p>Storage: <span id="storage-stats">—</span></p>
+<label><input type="checkbox" id="auto-reconnect"> Auto-reconnect (<span id="reconnect-attempts">0</span> tries)</label>
+<button id="reconnect-now">Reconnect Now</button>
 <label><input type="checkbox" id="auto-refresh"> Auto-refresh (5s)</label>
 </section>
 
@@ -58,15 +61,18 @@ label{margin-right:1rem}
 let refreshTimer=null;
 function getToken(){return sessionStorage.getItem('meshcore_token')||''}
 function saveToken(){sessionStorage.setItem('meshcore_token',document.getElementById('token-input').value);loadAll()}
-async function apiFetch(url){const h={};const t=getToken();if(t)h['Authorization']='Bearer '+t;let r=await fetch(url,{headers:h});if(r.status===401){const tok=prompt('Enter bearer token:');if(tok){sessionStorage.setItem('meshcore_token',tok);r=await fetch(url,{headers:{'Authorization':'Bearer '+tok}})}}return r}
-async function loadHealth(){try{const r=await apiFetch('/api/health');if(!r.ok)return;const d=await r.json();document.getElementById('radio-connected').textContent=d.radio_connected?'Yes':'No';document.getElementById('mode-display').textContent=d.observe_only?'observe_only':'live';document.getElementById('capture-mode').textContent=d.capture_mode||'—';const s=d.storage||{};document.getElementById('storage-stats').textContent=`${s.event_count||0} events, ${s.total_bytes||0} bytes`}catch(e){}}
+async function apiFetch(url,opts){const o=opts||{};const h=Object.assign({},o.headers||{});const t=getToken();if(t)h['Authorization']='Bearer '+t;let r=await fetch(url,Object.assign({},o,{headers:h}));if(r.status===401){const tok=prompt('Enter bearer token:');if(tok){sessionStorage.setItem('meshcore_token',tok);h['Authorization']='Bearer '+tok;r=await fetch(url,Object.assign({},o,{headers:h}))}}return r}
+async function loadHealth(){try{const r=await apiFetch('/api/health');if(!r.ok)return;const d=await r.json();document.getElementById('bot-name').textContent=d.bot_name||'—';document.getElementById('radio-connected').textContent=d.radio_connected?'Yes':'No';document.getElementById('mode-display').textContent=d.observe_only?'observe_only':'live';document.getElementById('capture-mode').textContent=d.capture_mode||'—';document.getElementById('auto-reconnect').checked=!!d.auto_reconnect;document.getElementById('reconnect-attempts').textContent=d.reconnect_attempts||0;const s=d.storage||{};document.getElementById('storage-stats').textContent=`${s.event_count||0} events, ${s.total_bytes||0} bytes`}catch(e){}}
+async function setAutoReconnect(enabled,now){try{const r=await apiFetch('/api/reconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled,now:!!now})});if(r.ok)loadHealth()}catch(e){}}
 async function loadDates(){try{const r=await apiFetch('/api/dates');if(!r.ok)return;const dates=await r.json();const sel=document.getElementById('event-date');sel.textContent='';dates.forEach(d=>{const o=document.createElement('option');o.value=d;o.textContent=d;sel.appendChild(o)});if(dates.length)loadEvents(dates[0])}catch(e){}}
-async function loadEvents(date){try{const r=await apiFetch('/api/events/'+date+'.jsonl');if(!r.ok)return;const text=await r.text();const tbody=document.getElementById('event-body');tbody.textContent='';const channels=new Set(),decisions=new Set();text.split('\n').filter(l=>l.trim()).forEach(line=>{try{const ev=JSON.parse(line);const tr=document.createElement('tr');const e=ev.event||ev;const cells=[e.timestamp,e.channel_name,e.sender,e.text,ev.hops,(ev.path_hashes||[]).join('>'),ev.snr!=null?ev.snr.toFixed(1):'',ev.rssi!=null?ev.rssi:'',ev.decision,ev.reply_text,ev.suppress_reason];cells.forEach(c=>{const td=document.createElement('td');td.textContent=c==null?'':String(c);tr.appendChild(td)});tbody.appendChild(tr);if(e.channel_name)channels.add(e.channel_name);if(ev.decision)decisions.add(ev.decision)}catch(err){}});populateFilter('filter-channel',channels);populateFilter('filter-decision',decisions)}catch(e){}}
+async function loadEvents(date){try{const r=await apiFetch('/api/events/'+date+'.jsonl');if(!r.ok)return;const text=await r.text();const tbody=document.getElementById('event-body');tbody.textContent='';const channels=new Set(),decisions=new Set();text.split('\n').filter(l=>l.trim()).forEach(line=>{try{const ev=JSON.parse(line);const tr=document.createElement('tr');const e=ev.event||ev;const cells=[ev.recorded_at||e.ts||e.timestamp,e.channel_name,e.sender,e.text,ev.hops,(ev.path_hashes||[]).join('>'),ev.snr!=null?ev.snr.toFixed(1):'',ev.rssi!=null?ev.rssi:'',ev.decision,ev.reply_text,ev.suppress_reason];cells.forEach(c=>{const td=document.createElement('td');td.textContent=c==null?'':String(c);tr.appendChild(td)});tbody.appendChild(tr);if(e.channel_name)channels.add(e.channel_name);if(ev.decision)decisions.add(ev.decision)}catch(err){}});populateFilter('filter-channel',channels);populateFilter('filter-decision',decisions)}catch(e){}}
 function populateFilter(id,set){const sel=document.getElementById(id);sel.textContent='';const allOpt=document.createElement('option');allOpt.value='';allOpt.textContent='All';sel.appendChild(allOpt);[...set].sort().forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o)})}
 function applyFilters(){const ch=document.getElementById('filter-channel').value,dec=document.getElementById('filter-decision').value,q=document.getElementById('filter-search').value.toLowerCase();const rows=document.getElementById('event-body').querySelectorAll('tr');rows.forEach(tr=>{const cells=tr.querySelectorAll('td');let show=true;if(ch&&cells[1].textContent!==ch)show=false;if(dec&&cells[8].textContent!==dec)show=false;if(q&&!cells[2].textContent.toLowerCase().includes(q)&&!cells[3].textContent.toLowerCase().includes(q))show=false;tr.style.display=show?'':'none'})}
 async function loadSummary(){try{const r=await apiFetch('/api/summaries/latest.json');if(!r.ok){document.getElementById('summary-content').textContent='No summary available.';return}const d=await r.json();document.getElementById('summary-content').textContent=JSON.stringify(d,null,2)}catch(e){document.getElementById('summary-content').textContent='Failed to load summary.'}}
 function toggleRefresh(){if(document.getElementById('auto-refresh').checked){refreshTimer=setInterval(loadHealth,5000)}else{clearInterval(refreshTimer);refreshTimer=null}}
 function loadAll(){loadHealth();loadDates();loadSummary()}
+document.getElementById('auto-reconnect').addEventListener('change',e=>{setAutoReconnect(e.target.checked,e.target.checked)});
+document.getElementById('reconnect-now').addEventListener('click',()=>{setAutoReconnect(true,true)});
 document.getElementById('auto-refresh').addEventListener('change',toggleRefresh);
 document.getElementById('event-date').addEventListener('change',e=>{if(e.target.value)loadEvents(e.target.value)});
 loadAll();
