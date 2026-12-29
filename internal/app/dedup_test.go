@@ -76,36 +76,37 @@ func TestDedupAcrossRestartsAndFreshSenderTimestamp(t *testing.T) {
 }
 
 func TestDedupSeedsFromPreUpgradeEventsFileOnConnectSync(t *testing.T) {
-	dataDir := t.TempDir()
 	now := time.Now().UTC()
 	date := now.Format("2006-01-02")
-	evDir := filepath.Join(dataDir, "events")
-	if err := os.MkdirAll(evDir, 0755); err != nil {
-		t.Fatal(err)
-	}
 	preUpgradeLine := `{"schema_version":1,"recorded_at":"` + now.Add(-time.Hour).Format(time.RFC3339) + `","event":{"type":"channel_msg","ts":"` + now.Add(-time.Hour).Format(time.RFC3339) + `","channel_name":"Public","sender":"Edizon2","text":"Cau Gm","path_len":6,"snr":11},"hops":6,"snr":11,"decision":"ignored"}` + "\n"
-	if err := os.WriteFile(filepath.Join(evDir, date+".jsonl"), []byte(preUpgradeLine), 0644); err != nil {
-		t.Fatal(err)
-	}
 
-	r, _ := newDedupRunner(t, dataDir, true, now)
-	r.handleEvent(protocol.InboundEvent{Type: protocol.EventSelfInfo, BotName: "NeonHedgehog"})
+	for _, withTS := range []bool{true, false} {
+		dataDir := t.TempDir()
+		evDir := filepath.Join(dataDir, "events")
+		if err := os.MkdirAll(evDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(evDir, date+".jsonl"), []byte(preUpgradeLine), 0644); err != nil {
+			t.Fatal(err)
+		}
 
-	// Replay with SenderTimestamp during connect sync window must be suppressed.
-	r.handleEvent(protocol.InboundEvent{
-		Type: protocol.EventChannelMsg, ChannelIdx: 0, ChannelName: "Public",
-		Sender: "Edizon2", Text: "Cau Gm", PathLen: 6, SNR: 11, SenderTimestamp: now.Add(-time.Hour).Unix(),
-	})
-	// Replay without SenderTimestamp during connect sync window must also be suppressed.
-	r.handleEvent(protocol.InboundEvent{
-		Type: protocol.EventChannelMsg, ChannelIdx: 0, ChannelName: "Public",
-		Sender: "Edizon2", Text: "Cau Gm", PathLen: 6, SNR: 11,
-	})
+		r, _ := newDedupRunner(t, dataDir, true, now)
+		r.handleEvent(protocol.InboundEvent{Type: protocol.EventSelfInfo, BotName: "NeonHedgehog"})
 
-	for _, ln := range r.collector.BufferedLinesForDate(date) {
-		var rec protocol.RecordedEvent
-		if json.Unmarshal([]byte(ln), &rec) == nil && rec.Event.Type == protocol.EventChannelMsg {
-			t.Fatalf("expected pre-upgrade replay to be suppressed, got %s", ln)
+		ev := protocol.InboundEvent{
+			Type: protocol.EventChannelMsg, ChannelIdx: 0, ChannelName: "Public",
+			Sender: "Edizon2", Text: "Cau Gm", PathLen: 6, SNR: 11,
+		}
+		if withTS {
+			ev.SenderTimestamp = now.Add(-time.Hour).Unix()
+		}
+		r.handleEvent(ev)
+
+		for _, ln := range r.collector.BufferedLinesForDate(date) {
+			var rec protocol.RecordedEvent
+			if json.Unmarshal([]byte(ln), &rec) == nil && rec.Event.Type == protocol.EventChannelMsg {
+				t.Fatalf("withTS=%v: expected pre-upgrade replay to be suppressed, got %s", withTS, ln)
+			}
 		}
 	}
 }

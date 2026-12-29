@@ -112,8 +112,9 @@ func (d *messageDeduper) seedFromDateFile(path string) {
 		}
 		if ek := exactMsgKey(rec.Event); ek != "" {
 			d.addKeyLocked(ek)
+		} else {
+			d.addKeyLocked(rfMsgKey(rec.Event))
 		}
-		d.addKeyLocked(rfMsgKey(rec.Event))
 	}
 }
 
@@ -149,17 +150,13 @@ func (d *messageDeduper) SeenOrMark(ev protocol.InboundEvent, withinConnectSync 
 		}
 		if withinConnectSync {
 			if _, ok := d.seen[rk]; ok {
-				if d.addKeyLocked(ek) {
-					d.saveLocked()
-				}
+				delete(d.seen, rk)
+				d.addKeyLocked(ek)
+				d.saveLocked()
 				return true
 			}
 		}
-		changed := d.addKeyLocked(ek)
-		if d.addKeyLocked(rk) {
-			changed = true
-		}
-		if changed {
+		if d.addKeyLocked(ek) {
 			d.saveLocked()
 		}
 		return false
