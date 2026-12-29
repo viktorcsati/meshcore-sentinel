@@ -1,3 +1,4 @@
+import asyncio
 import json
 import unittest
 
@@ -108,7 +109,7 @@ class TestDiscoverChannels(unittest.TestCase):
         result = bridge._discover_channels(MockMC())
         self.assertEqual(result[2], "#ping")
         self.assertNotIn(5, result)
-        self.assertEqual(len(result), 6)
+        self.assertEqual(len(result), 7)
 
     def test_all_slots_error_returns_empty_dict(self):
         class MockCommands:
@@ -180,6 +181,25 @@ class TestDiscoverChannels(unittest.TestCase):
         self.assertEqual(result[0], "#ping")
         self.assertEqual(result[1], "main")
         self.assertEqual(len(result), 2)
+
+    def test_discover_channels_async_handles_meshcore_event_payload(self):
+        class EventObj:
+            def __init__(self, idx, name):
+                self.payload = {"channel_idx": idx, "channel_name": name}
+
+        class MockAsyncCommands:
+            async def get_channel(self, idx):
+                if idx == 0:
+                    return EventObj(0, "Public")
+                if idx == 5:
+                    return EventObj(5, "#ping")
+                return EventObj(idx, "")
+
+        class MockMC:
+            commands = MockAsyncCommands()
+
+        result = asyncio.run(bridge._discover_channels_async(MockMC()))
+        self.assertEqual(result, {0: "Public", 5: "#ping"})
 
 if __name__ == "__main__":
     unittest.main()

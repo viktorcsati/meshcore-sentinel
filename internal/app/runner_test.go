@@ -191,6 +191,23 @@ func TestRunnerStatusProvider(t *testing.T) {
 	if health["bot_name"] != cfg.BotName {
 		t.Errorf("expected bot_name=%s, got %v", cfg.BotName, health["bot_name"])
 	}
+	if health["status"] != "ok" {
+		t.Errorf("expected status=ok, got %v", health["status"])
+	}
+	if health["observe_only"] != cfg.ObserveOnly {
+		t.Errorf("expected observe_only=%v, got %v", cfg.ObserveOnly, health["observe_only"])
+	}
+	if health["capture_mode"] != cfg.CaptureMode {
+		t.Errorf("expected capture_mode=%s, got %v", cfg.CaptureMode, health["capture_mode"])
+	}
+	if connected, ok := health["radio_connected"].(bool); !ok || connected {
+		t.Errorf("expected radio_connected=false before self_info, got %v", health["radio_connected"])
+	}
+
+	r.handleEvent(protocol.InboundEvent{Type: protocol.EventSelfInfo, BotName: "LiveBot"})
+	if healthAfter := sp.Health(); healthAfter["radio_connected"] != true || healthAfter["bot_name"] != "LiveBot" {
+		t.Errorf("expected radio_connected=true and bot_name=LiveBot after self_info, got %+v", healthAfter)
+	}
 
 	stats := sp.StorageStats()
 	if stats == nil {

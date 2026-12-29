@@ -7,6 +7,7 @@ on stdin. All diagnostic logs go strictly to stderr.
 
 import argparse
 import asyncio
+import inspect
 import json
 import sys
 from datetime import datetime, timezone
@@ -99,22 +100,49 @@ def parse_outbound_command(line: str) -> Optional[Dict[str, Any]]:
     return {"cmd": "send_channel_msg", "channel_idx": int(data.get("channel_idx", 0)), "text": text}
 
 
+def _extract_channel_name(ch_info: Any) -> str:
+    """Extract channel_name from a meshcore_py Event, dict, or object."""
+    obj = getattr(ch_info, "payload", ch_info)
+    if isinstance(obj, dict):
+        return str(obj.get("channel_name", "")).strip()
+    name = getattr(obj, "channel_name", "")
+    if name:
+        return str(name).strip()
+    if isinstance(ch_info, dict):
+        return str(ch_info.get("channel_name", "")).strip()
+    return str(getattr(ch_info, "channel_name", "") or "").strip()
+
+
 def _discover_channels(mc: Any) -> Dict[int, str]:
     """Discover real channel names from device by querying indices 0..7."""
-    channels = {}
+    channels: Dict[int, str] = {}
     for idx in range(8):
         try:
             ch_info = mc.commands.get_channel(idx)
-            if isinstance(ch_info, dict):
-                name = str(ch_info.get("channel_name", "")).strip()
-            else:
-                name = str(getattr(ch_info, "channel_name", "") or "").strip()
-            
+            name = _extract_channel_name(ch_info)
             if name:
                 channels[idx] = name
         except Exception as exc:
             _log(f"Failed to get channel {idx}: {exc}")
-    
+
+    return channels
+
+
+async def _discover_channels_async(mc: Any) -> Dict[int, str]:
+    """Async channel discovery supporting awaitable meshcore_py get_channel calls."""
+    channels: Dict[int, str] = {}
+    for idx in range(8):
+        try:
+            res = mc.commands.get_channel(idx)
+            if inspect.isawaitable(res):
+                res = await asyncio.wait_for(res, timeout=2.0)
+            name = _extract_channel_name(res)
+            if name:
+                channels[idx] = name
+        except Exception as exc:
+            _log(f"Failed to get channel {idx}: {exc}")
+
+    _log(f"discovered channels: {channels}")
     return channels
 
 
@@ -127,7 +155,7 @@ async def _run_bridge(args: argparse.Namespace) -> int:
         return 2
 
     if args.serial:
-        mc = await MeshCore.create_serial(args.serial, baudrate=args.baud)
+        mc = await MeshCore.create_serial(args.serial, baudrate=args.baud, auto_reconnect=True)
     elif args.ble:
         mc = await MeshCore.create_ble(args.ble)
     elif args.tcp:
@@ -137,8 +165,14 @@ async def _run_bridge(args: argparse.Namespace) -> int:
         _log("Specify one of --serial, --ble, or --tcp")
         return 2
 
-    channel_map: Dict[int, str] = _discover_channels(mc)
+    if mc is None:
+        _log("MeshCore companion handshake failed (no response from radio)")
+        _emit({"type": "status", "ts": _utc_now(), "status": "disconnected"})
+        return 1
+
+    channel_map: Dict[int, str] = await _discover_channels_async(mc)
     self_info = getattr(mc, "self_info", {}) or {}
+    _log(f"connected to {self_info.get('name', 'unknown')}")
     _emit({
         "type": "self_info",
         "ts": _utc_now(),

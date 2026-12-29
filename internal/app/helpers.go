@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/viktorcsati/meshcore-sentinel/internal/config"
@@ -28,7 +29,9 @@ type Runner struct {
 	correlator       *correlator.Correlator
 	collector        *storage.Collector
 	sleepFunc        func(time.Duration)
+	mu               sync.RWMutex
 	selfInfoReceived bool
+	liveBotName      string
 }
 
 // buildBridgeArgs constructs CLI arguments for meshcore_bridge.py from cfg.Bridge.

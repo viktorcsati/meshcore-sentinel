@@ -53,7 +53,12 @@ func (r *Runner) handleEvent(ev protocol.InboundEvent) {
 // handleSelfInfo updates gate bot identity and records the event.
 func (r *Runner) handleSelfInfo(ev protocol.InboundEvent) {
 	r.gate.SetBotIdentity(ev.BotName, ev.BotPubKey)
+	r.mu.Lock()
 	r.selfInfoReceived = true
+	if ev.BotName != "" {
+		r.liveBotName = ev.BotName
+	}
+	r.mu.Unlock()
 	rec := r.makeRecordedEvent(ev, nil, "", "")
 	r.recordEvent(rec)
 }
