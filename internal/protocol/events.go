@@ -89,8 +89,16 @@ func SanitizeASCII(s string, maxLen int) string {
 	lastSpace := false
 	for i := 0; i < len(s); i++ {
 		ch := s[i]
+		// Handle whitespace characters (tab, newline, carriage return) BEFORE the ASCII guard.
+		if ch == '\t' || ch == '\n' || ch == '\r' {
+			if b.Len() > 0 && !lastSpace {
+				b.WriteByte(' ')
+				lastSpace = true
+			}
+			continue
+		}
 		if ch >= 0x20 && ch <= 0x7e {
-			if ch == ' ' || ch == '\t' {
+			if ch == ' ' {
 				if b.Len() > 0 && !lastSpace {
 					b.WriteByte(' ')
 					lastSpace = true
