@@ -211,6 +211,24 @@ async def _keepalive_loop(
                 break
 
 
+async def _open_stdin_reader(loop: asyncio.AbstractEventLoop) -> tuple[Optional[asyncio.StreamReader], Any]:
+    """Attach an async StreamReader to stdin pipe when supported, else fall back to executor."""
+    try:
+        reader = asyncio.StreamReader()
+        protocol = asyncio.StreamReaderProtocol(reader)
+        transport, _ = await loop.connect_read_pipe(lambda: protocol, sys.stdin)
+        return reader, transport
+    except (OSError, NotImplementedError, ValueError):
+        return None, None
+
+
+def _next_stdin_waitable(loop: asyncio.AbstractEventLoop, reader: Optional[asyncio.StreamReader]) -> asyncio.Future[Any]:
+    """Return a waitable Future/Task for reading one stdin line cleanly without Future/create_task bugs."""
+    if reader is not None:
+        return asyncio.create_task(reader.readline())
+    return loop.run_in_executor(None, sys.stdin.readline)
+
+
 async def _run_bridge(args: argparse.Namespace) -> int:
     try:
         from meshcore import MeshCore, EventType
@@ -267,19 +285,21 @@ async def _run_bridge(args: argparse.Namespace) -> int:
     await mc.start_auto_message_fetching()
 
     loop = asyncio.get_running_loop()
+    stdin_reader, stdin_transport = await _open_stdin_reader(loop)
     keepalive_task = asyncio.create_task(_keepalive_loop(mc, disconnected_ev))
     exit_code = 0
     try:
         disc_task = asyncio.create_task(disconnected_ev.wait())
         while not disconnected_ev.is_set():
-            read_task = asyncio.create_task(loop.run_in_executor(None, sys.stdin.readline))
-            done, _ = await asyncio.wait({read_task, disc_task}, return_when=asyncio.FIRST_COMPLETED)
+            read_waitable = _next_stdin_waitable(loop, stdin_reader)
+            done, _ = await asyncio.wait({read_waitable, disc_task}, return_when=asyncio.FIRST_COMPLETED)
             if disc_task in done:
-                if not read_task.done():
-                    read_task.cancel()
+                if not read_waitable.done():
+                    read_waitable.cancel()
                 exit_code = 1
                 break
-            line = read_task.result()
+            raw_line = read_waitable.result()
+            line = raw_line.decode("utf-8", errors="replace") if isinstance(raw_line, (bytes, bytearray)) else raw_line
             if not line:
                 break
             try:
@@ -292,6 +312,8 @@ async def _run_bridge(args: argparse.Namespace) -> int:
             disc_task.cancel()
     finally:
         disconnected_ev.set()
+        if stdin_transport is not None:
+            stdin_transport.close()
         keepalive_task.cancel()
         try:
             await keepalive_task

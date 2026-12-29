@@ -9,12 +9,16 @@ import (
 	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
 )
 
+// DefaultReplyTemplate is the default ASCII reply format for ping responses.
+const DefaultReplyTemplate = "Pong @{sender} | {hops}h {path} | SNR {snr}dB RSSI {rssi}"
+
 // PingConfig controls the ping handler behavior.
 type PingConfig struct {
 	MaxReplyBytes int      // Maximum reply length in bytes (default 135).
 	MaxSenderLen  int      // Maximum sender name length after sanitization (default 14).
 	Triggers      []string // Exact short triggers (INV-3), never substring-matched.
 	MaxTriggerLen int      // Maximum trimmed trigger text length (default 32).
+	ReplyTemplate string   // Template supporting {sender},{hops},{path},{snr},{rssi},{channel},{bot},{text}.
 }
 
 // DefaultPingConfig returns a safe default configuration for the ping handler.
@@ -24,6 +28,7 @@ func DefaultPingConfig() PingConfig {
 		MaxSenderLen:  14,
 		Triggers:      []string{"ping", "ping?", "!ping", "test", "test?", "echo", "check", "radio check"},
 		MaxTriggerLen: 32,
+		ReplyTemplate: DefaultReplyTemplate,
 	}
 }
 
@@ -42,6 +47,9 @@ func NewPingHandler(cfg PingConfig) *PingHandler {
 	if cfg.MaxTriggerLen <= 0 {
 		cfg.MaxTriggerLen = def.MaxTriggerLen
 	}
+	if strings.TrimSpace(cfg.ReplyTemplate) == "" {
+		cfg.ReplyTemplate = def.ReplyTemplate
+	}
 	return &PingHandler{cfg: cfg}
 }
 
@@ -55,6 +63,9 @@ func (h *PingHandler) UpdateConfig(cfg PingConfig) {
 	}
 	if cfg.MaxTriggerLen <= 0 {
 		cfg.MaxTriggerLen = def.MaxTriggerLen
+	}
+	if strings.TrimSpace(cfg.ReplyTemplate) == "" {
+		cfg.ReplyTemplate = def.ReplyTemplate
 	}
 	h.mu.Lock()
 	h.cfg = cfg
@@ -95,11 +106,24 @@ func (h *PingHandler) Handle(ctx Context) (Reply, bool) {
 		return Reply{}, false
 	}
 	sender := protocol.SanitizeASCII(ctx.Event.Sender, cfg.MaxSenderLen)
-	reply := "Pong @" + sender + " | " + strconv.Itoa(ctx.Hops) + "h " + formatPath(ctx.Hops, ctx.PathHashes) +
-		" | SNR " + strconv.FormatFloat(ctx.SNR, 'f', 1, 64) + "dB RSSI " + strconv.Itoa(ctx.RSSI)
+	tmpl := strings.TrimSpace(cfg.ReplyTemplate)
+	if tmpl == "" {
+		tmpl = DefaultReplyTemplate
+	}
+	replacer := strings.NewReplacer(
+		"{sender}", sender,
+		"{hops}", strconv.Itoa(ctx.Hops),
+		"{path}", formatPath(ctx.Hops, ctx.PathHashes),
+		"{snr}", strconv.FormatFloat(ctx.SNR, 'f', 1, 64),
+		"{rssi}", strconv.Itoa(ctx.RSSI),
+		"{channel}", protocol.SanitizeASCII(ctx.Event.ChannelName, 32),
+		"{bot}", protocol.SanitizeASCII(ctx.BotName, 32),
+		"{text}", protocol.SanitizeASCII(ctx.Event.Text, cfg.MaxTriggerLen),
+	)
+	rendered := protocol.SanitizeASCII(replacer.Replace(tmpl), 0)
 	return Reply{
 		ChannelIdx:  ctx.Event.ChannelIdx,
-		Text:        enforceByteLimit(reply, cfg.MaxReplyBytes),
+		Text:        enforceByteLimit(rendered, cfg.MaxReplyBytes),
 		HandlerName: "ping",
 	}, true
 }

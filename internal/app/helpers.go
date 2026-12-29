@@ -102,6 +102,7 @@ func buildRunner(cfg config.Config) (*Runner, error) {
 	reg := responder.NewRegistry()
 	pingCfg := responder.DefaultPingConfig()
 	pingCfg.Triggers = cfg.Safety.Triggers
+	pingCfg.ReplyTemplate = cfg.Safety.ReplyTemplate
 	pingCfg.MaxTriggerLen = cfg.Safety.MaxTriggerLen
 	pingCfg.MaxReplyBytes = cfg.Safety.MaxReplyBytes
 	pingCfg.MaxSenderLen = cfg.Safety.MaxSenderLen

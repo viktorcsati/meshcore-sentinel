@@ -41,6 +41,7 @@ type BridgeConfig struct {
 // SafetyConfig defines trigger matching, reply bounds, and EU_868 TX rate limits.
 type SafetyConfig struct {
 	Triggers          []string `json:"triggers"`
+	ReplyTemplate     string   `json:"reply_template"`
 	MaxTriggerLen     int      `json:"max_trigger_len"`
 	MaxReplyBytes     int      `json:"max_reply_bytes"`
 	MaxSenderLen      int      `json:"max_sender_len"`
@@ -93,6 +94,7 @@ func Default() Config {
 		},
 		Safety: SafetyConfig{
 			Triggers:          []string{"ping", "ping?", "!ping", "test", "test?", "echo", "check", "radio check"},
+			ReplyTemplate:     "Pong @{sender} | {hops}h {path} | SNR {snr}dB RSSI {rssi}",
 			MaxTriggerLen:     32,
 			MaxReplyBytes:     135,
 			MaxSenderLen:      14,

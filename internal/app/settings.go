@@ -55,6 +55,7 @@ func (r *Runner) Settings() map[string]interface{} {
 		"log_other_channels":  cfg.LogOtherChannels,
 		"auto_reconnect":      autoRec,
 		"triggers":            cfg.Safety.Triggers,
+		"reply_template":      cfg.Safety.ReplyTemplate,
 		"max_trigger_len":     cfg.Safety.MaxTriggerLen,
 		"max_reply_bytes":     cfg.Safety.MaxReplyBytes,
 		"max_sender_len":      cfg.Safety.MaxSenderLen,
@@ -101,6 +102,7 @@ func (r *Runner) UpdateSettings(patch map[string]interface{}) (map[string]interf
 			MaxSenderLen:  candidate.Safety.MaxSenderLen,
 			Triggers:      candidate.Safety.Triggers,
 			MaxTriggerLen: candidate.Safety.MaxTriggerLen,
+			ReplyTemplate: candidate.Safety.ReplyTemplate,
 		})
 	}
 	r.collector.UpdateCaptureSettings(
@@ -278,6 +280,16 @@ func applySettingsPatch(cfg *config.Config, patch map[string]interface{}) error 
 				return errors.New("triggers must not be empty")
 			}
 			cfg.Safety.Triggers = s
+		case "reply_template":
+			str, ok := v.(string)
+			if !ok {
+				return fmt.Errorf("%s: expected string", k)
+			}
+			trimmed := strings.TrimSpace(str)
+			if trimmed == "" {
+				return errors.New("reply_template must not be empty")
+			}
+			cfg.Safety.ReplyTemplate = trimmed
 		case "max_trigger_len":
 			n, err := toInt(v)
 			if err != nil || n <= 0 {

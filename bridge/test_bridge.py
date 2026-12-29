@@ -226,6 +226,42 @@ class TestDiscoverChannels(unittest.TestCase):
         result = asyncio.run(bridge._discover_channels_async(MockMC()))
         self.assertEqual(result, {0: "Public", 5: "#ping"})
 
+    def test_next_stdin_waitable_handles_stream_eof_and_executor_future(self):
+        async def run_test():
+            loop = asyncio.get_running_loop()
+            reader = asyncio.StreamReader()
+            reader.feed_data(b'{"cmd":"send_channel_msg","channel_idx":5,"text":"hi"}\n')
+            reader.feed_eof()
+
+            w1 = bridge._next_stdin_waitable(loop, reader)
+            done1, _ = await asyncio.wait({w1}, timeout=1.0)
+            self.assertIn(w1, done1)
+            self.assertEqual(w1.result().decode("utf-8").strip(), '{"cmd":"send_channel_msg","channel_idx":5,"text":"hi"}')
+
+            # EOF yields empty bytes cleanly.
+            w2 = bridge._next_stdin_waitable(loop, reader)
+            done2, _ = await asyncio.wait({w2}, timeout=1.0)
+            self.assertIn(w2, done2)
+            self.assertEqual(w2.result(), b"")
+
+            # Executor fallback (reader=None) returns waitable Future directly without TypeError.
+            disc_ev = asyncio.Event()
+            disc_ev.set()
+            disc_task = asyncio.create_task(disc_ev.wait())
+            orig_stdin = bridge.sys.stdin
+            try:
+                import io
+                bridge.sys.stdin = io.StringIO("line\n")
+                w3 = bridge._next_stdin_waitable(loop, None)
+                done3, _ = await asyncio.wait({w3, disc_task}, return_when=asyncio.FIRST_COMPLETED)
+                self.assertTrue(len(done3) >= 1)
+                if not w3.done():
+                    w3.cancel()
+            finally:
+                bridge.sys.stdin = orig_stdin
+
+        asyncio.run(run_test())
+
     def test_keepalive_sets_disconnected_after_two_failures(self):
         class FailingCommands:
             async def get_channel(self, idx):

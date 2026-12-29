@@ -97,3 +97,35 @@ func TestPingHandler_Name(t *testing.T) {
 		t.Fatal("expected Name()=ping")
 	}
 }
+
+func TestPingHandler_CustomReplyTemplate(t *testing.T) {
+	cfg := DefaultPingConfig()
+	cfg.MaxReplyBytes = 80
+	cfg.MaxSenderLen = 6
+	cfg.ReplyTemplate = "ACK {sender} via {bot} on {channel}: {hops}h {path} ({snr}dB {rssi}) \U0001f680"
+	h := NewPingHandler(cfg)
+
+	ctx := ctxFor("ping", "LongSenderName", 2, []string{"AABB", "CCDD"}, 7.25, -84)
+	ctx.BotName = "NHPing"
+	reply, ok := h.Handle(ctx)
+	if !ok {
+		t.Fatal("expected match")
+	}
+	want := "ACK LongSe via NHPing on #ping: 2h aabb>ccdd (7.2dB -84)"
+	if reply.Text != want {
+		t.Fatalf("got %q want %q", reply.Text, want)
+	}
+	for i := 0; i < len(reply.Text); i++ {
+		if reply.Text[i] > 127 {
+			t.Fatalf("non-ASCII byte in %q", reply.Text)
+		}
+	}
+
+	// Changing template + clamping to MaxReplyBytes works cleanly.
+	cfg.MaxReplyBytes = 25
+	h.UpdateConfig(cfg)
+	reply2, ok := h.Handle(ctx)
+	if !ok || len(reply2.Text) > 25 {
+		t.Fatalf("expected <=25 bytes after UpdateConfig, got %d (%q)", len(reply2.Text), reply2.Text)
+	}
+}
