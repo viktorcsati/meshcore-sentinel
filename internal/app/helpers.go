@@ -31,12 +31,15 @@ type Runner struct {
 	pingHandler       *responder.PingHandler
 	correlator        *correlator.Correlator
 	collector         *storage.Collector
+	deduper           *messageDeduper
 	sleepFunc         func(time.Duration)
 	backoffWait       func(ctx context.Context, d time.Duration) bool
+	nowFunc           func() time.Time
 	mu                sync.RWMutex
 	selfInfoReceived  bool
 	liveBotName       string
 	lastStatus        string
+	lastConnectAt     time.Time
 	channels          []protocol.ChannelInfo
 	autoReconnect     bool
 	reconnectAttempts int
@@ -118,12 +121,21 @@ func buildRunner(cfg config.Config) (*Runner, error) {
 		pingHandler:      pingH,
 		correlator:       corr,
 		collector:        col,
+		deduper:          newMessageDeduper(cfg.Storage.DataDir),
 		autoReconnect:    cfg.Bridge.AutoReconnect,
 		reconnectNotify:  make(chan struct{}, 1),
+		nowFunc:          time.Now,
 		sleepFunc: func(d time.Duration) {
 			time.Sleep(d)
 		},
 	}, nil
+}
+
+func (r *Runner) now() time.Time {
+	if r.nowFunc != nil {
+		return r.nowFunc()
+	}
+	return time.Now()
 }
 
 // jitter returns a random duration between JitterMinMs and JitterMaxMs.

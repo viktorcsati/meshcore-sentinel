@@ -62,6 +62,7 @@ def normalize_channel_msg(payload: Dict[str, Any], channel_map: Optional[Dict[in
     return {
         "type": "channel_msg",
         "ts": str(payload.get("ts") or _utc_now()),
+        "sender_timestamp": int(payload.get("sender_timestamp", 0) or 0),
         "channel_idx": ch_idx,
         "channel_name": ch_name,
         "sender": sender,

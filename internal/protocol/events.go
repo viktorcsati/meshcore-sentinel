@@ -33,9 +33,10 @@ type ChannelInfo struct {
 
 // InboundEvent is one normalized NDJSON event emitted by meshcore_bridge.py.
 type InboundEvent struct {
-	Type         string        `json:"type"`
-	Timestamp    string        `json:"ts"`
-	ChannelIdx   int           `json:"channel_idx,omitempty"`
+	Type            string        `json:"type"`
+	Timestamp       string        `json:"ts"`
+	SenderTimestamp int64         `json:"sender_timestamp,omitempty"`
+	ChannelIdx      int           `json:"channel_idx,omitempty"`
 	ChannelName  string        `json:"channel_name,omitempty"`
 	Sender       string        `json:"sender,omitempty"`
 	SenderPubKey string        `json:"sender_pubkey,omitempty"`

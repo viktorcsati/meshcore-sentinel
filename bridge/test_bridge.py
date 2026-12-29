@@ -9,6 +9,7 @@ class TestMeshcoreBridge(unittest.TestCase):
     def test_normalize_channel_msg_splits_sender_and_2b_path(self):
         ev = bridge.normalize_channel_msg({
             "channel_idx": 1,
+            "sender_timestamp": 1735456656,
             "text": "Vook: ping",
             "path_len": 2,
             "path": bytes.fromhex("a1b2c3d4"),
@@ -16,12 +17,16 @@ class TestMeshcoreBridge(unittest.TestCase):
             "rssi": -102,
         }, {1: "#ping"})
         self.assertEqual(ev["type"], "channel_msg")
+        self.assertEqual(ev["sender_timestamp"], 1735456656)
         self.assertEqual(ev["channel_name"], "#ping")
         self.assertEqual(ev["sender"], "Vook")
         self.assertEqual(ev["text"], "ping")
         self.assertEqual(ev["path_hashes"], ["a1b2", "c3d4"])
         self.assertEqual(ev["snr"], 5.5)
         self.assertEqual(ev["rssi"], -102)
+
+        ev_no_ts = bridge.normalize_channel_msg({"channel_idx": 0, "text": "Bob: hi"}, {0: "Public"})
+        self.assertEqual(ev_no_ts["sender_timestamp"], 0)
 
     def test_normalize_rx_log_handles_hex_string(self):
         ev = bridge.normalize_rx_log({

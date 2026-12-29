@@ -90,6 +90,7 @@ func (r *Runner) handleSelfInfo(ev protocol.InboundEvent) {
 	r.mu.Lock()
 	r.selfInfoReceived = true
 	r.lastStatus = "connected"
+	r.lastConnectAt = r.now()
 	if ev.BotName != "" {
 		r.liveBotName = ev.BotName
 	}
@@ -109,12 +110,25 @@ func (r *Runner) handleChannelMsg(ev protocol.InboundEvent) {
 
 	r.mu.RLock()
 	observeOnly := r.cfg.ObserveOnly
+	lastConn := r.lastConnectAt
 	botName := r.liveBotName
 	if botName == "" {
 		botName = r.cfg.BotName
 	}
 	botPubKey := r.cfg.BotPubKey
 	r.mu.RUnlock()
+
+	now := r.now()
+	withinSync := !lastConn.IsZero() && now.Sub(lastConn) <= 15*time.Second
+	if r.deduper != nil && r.deduper.SeenOrMark(ev, withinSync) {
+		return
+	}
+	if ev.SenderTimestamp > 0 && now.Unix()-ev.SenderTimestamp > 120 {
+		rec := r.makeRecordedEvent(ev, match, "ignored_stale", "")
+		rec.SuppressReason = "stale_backlog"
+		r.recordEvent(rec)
+		return
+	}
 
 	ctx := responder.Context{
 		Event:      ev,
