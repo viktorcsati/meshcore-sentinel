@@ -23,10 +23,12 @@ import (
 // correlator, and collector into a single interruptible event loop.
 type Runner struct {
 	cfg               config.Config
+	configPath        string
 	transport         transport.Transport
 	transportFactory  func() (transport.Transport, error)
 	gate              *safety.Gate
 	registry          *responder.Registry
+	pingHandler       *responder.PingHandler
 	correlator        *correlator.Correlator
 	collector         *storage.Collector
 	sleepFunc         func(time.Duration)
@@ -35,9 +37,17 @@ type Runner struct {
 	selfInfoReceived  bool
 	liveBotName       string
 	lastStatus        string
+	channels          []protocol.ChannelInfo
 	autoReconnect     bool
 	reconnectAttempts int
 	reconnectNotify   chan struct{}
+}
+
+// SetConfigPath sets the config.json file path used for persistent live settings saves.
+func (r *Runner) SetConfigPath(path string) {
+	r.mu.Lock()
+	r.configPath = path
+	r.mu.Unlock()
 }
 
 // buildBridgeArgs constructs CLI arguments for meshcore_bridge.py from cfg.Bridge.
@@ -95,7 +105,8 @@ func buildRunner(cfg config.Config) (*Runner, error) {
 	pingCfg.MaxTriggerLen = cfg.Safety.MaxTriggerLen
 	pingCfg.MaxReplyBytes = cfg.Safety.MaxReplyBytes
 	pingCfg.MaxSenderLen = cfg.Safety.MaxSenderLen
-	reg.Register(responder.NewPingHandler(pingCfg))
+	pingH := responder.NewPingHandler(pingCfg)
+	reg.Register(pingH)
 
 	return &Runner{
 		cfg:              cfg,
@@ -103,6 +114,7 @@ func buildRunner(cfg config.Config) (*Runner, error) {
 		transportFactory: trFactory,
 		gate:             gate,
 		registry:         reg,
+		pingHandler:      pingH,
 		correlator:       corr,
 		collector:        col,
 		autoReconnect:    cfg.Bridge.AutoReconnect,

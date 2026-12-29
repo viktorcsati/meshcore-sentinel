@@ -57,6 +57,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "runner error: %v\n", err)
 		os.Exit(1)
 	}
+	if *cfgPath != "" {
+		runner.SetConfigPath(*cfgPath)
+	}
 
 	var apiSrv *api.Server
 	if cfg.API.Enabled {

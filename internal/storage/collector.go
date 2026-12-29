@@ -53,6 +53,19 @@ func (c *Collector) SetAllowedChannels(channels []string) {
 	c.allowedChans = append([]string(nil), channels...)
 }
 
+// UpdateCaptureSettings updates capture filters and allowed channels safely at runtime.
+func (c *Collector) UpdateCaptureSettings(captureMode string, logRXRaw, logAdverts, logOtherChannels bool, allowedChannels []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.captureMode = captureMode
+	c.logRXRaw = logRXRaw
+	c.logAdverts = logAdverts
+	c.logOtherChans = logOtherChannels
+	if len(allowedChannels) > 0 {
+		c.allowedChans = append([]string(nil), allowedChannels...)
+	}
+}
+
 // AddEvent marshals the event to JSON and buffers it if it passes capture filters.
 func (c *Collector) AddEvent(ev protocol.RecordedEvent) error {
 	c.mu.Lock()

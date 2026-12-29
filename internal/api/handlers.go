@@ -52,7 +52,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"capture_mode":    health["capture_mode"],
 		"storage":         storage,
 	}
-	for _, k := range []string{"bot_name", "auto_reconnect", "reconnect_attempts"} {
+	for _, k := range []string{"bot_name", "auto_reconnect", "reconnect_attempts", "channels_count"} {
 		if v, ok := health[k]; ok {
 			response[k] = v
 		}

@@ -136,6 +136,30 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
+// Save validates cfg and writes it atomically to path as indented JSON.
+func Save(path string, cfg Config) error {
+	if path == "" {
+		return errors.New("config path is empty")
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal config: %w", err)
+	}
+	data = append(data, '\n')
+	tmpPath := path + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
+		return fmt.Errorf("write temp config: %w", err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("rename config: %w", err)
+	}
+	return nil
+}
+
 // Validate checks safety, capture, bridge, and storage constraints.
 func (c Config) Validate() error {
 	if c.CaptureMode != "all" && c.CaptureMode != "ping_only" {

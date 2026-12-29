@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/viktorcsati/meshcore-sentinel/internal/config"
@@ -92,6 +93,11 @@ func (r *Runner) handleSelfInfo(ev protocol.InboundEvent) {
 	if ev.BotName != "" {
 		r.liveBotName = ev.BotName
 	}
+	if len(ev.Channels) > 0 {
+		chs := append([]protocol.ChannelInfo(nil), ev.Channels...)
+		sort.Slice(chs, func(i, j int) bool { return chs[i].Idx < chs[j].Idx })
+		r.channels = chs
+	}
 	r.mu.Unlock()
 	rec := r.makeRecordedEvent(ev, nil, "", "")
 	r.recordEvent(rec)
@@ -101,14 +107,23 @@ func (r *Runner) handleSelfInfo(ev protocol.InboundEvent) {
 func (r *Runner) handleChannelMsg(ev protocol.InboundEvent) {
 	match := r.correlator.Match(ev)
 
+	r.mu.RLock()
+	observeOnly := r.cfg.ObserveOnly
+	botName := r.liveBotName
+	if botName == "" {
+		botName = r.cfg.BotName
+	}
+	botPubKey := r.cfg.BotPubKey
+	r.mu.RUnlock()
+
 	ctx := responder.Context{
 		Event:      ev,
 		PathHashes: nil,
 		Hops:       0,
 		SNR:        0,
 		RSSI:       0,
-		BotName:    r.cfg.BotName,
-		BotPubKey:  r.cfg.BotPubKey,
+		BotName:    botName,
+		BotPubKey:  botPubKey,
 	}
 	if match != nil && match.Matched {
 		ctx.PathHashes = match.PathHashes
@@ -126,7 +141,7 @@ func (r *Runner) handleChannelMsg(ev protocol.InboundEvent) {
 	}
 	r.recordEvent(rec)
 
-	if decision == protocol.DecisionReplied && !r.cfg.ObserveOnly && matched {
+	if decision == protocol.DecisionReplied && !observeOnly && matched {
 		r.sendTX(reply)
 	}
 }

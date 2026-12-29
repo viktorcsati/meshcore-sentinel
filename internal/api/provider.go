@@ -1,9 +1,15 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"sync"
+
+	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
 )
+
+// ErrRadioDisconnected is returned when a TX command is requested without an active radio session.
+var ErrRadioDisconnected = errors.New("radio disconnected")
 
 // StatusProvider defines the contract for exposing runtime state to HTTP handlers.
 type StatusProvider interface {
@@ -26,6 +32,22 @@ type ReconnectController interface {
 type LiveEventsProvider interface {
 	BufferedDates() []string
 	BufferedEventsForDate(date string) []string
+}
+
+// ChannelsProvider exposes discovered radio channels to the dashboard API.
+type ChannelsProvider interface {
+	Channels() []protocol.ChannelInfo
+}
+
+// SettingsProvider exposes live runtime configuration reading and atomic updates.
+type SettingsProvider interface {
+	Settings() map[string]interface{}
+	UpdateSettings(patch map[string]interface{}) (map[string]interface{}, error)
+}
+
+// MessageSender transmits an operator message on a radio channel.
+type MessageSender interface {
+	SendChannelMessage(channelIdx int, text string) error
 }
 
 // Server holds dependencies for the read-only LAN HTTP export API.

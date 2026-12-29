@@ -3,6 +3,7 @@ package responder
 import (
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
@@ -28,6 +29,7 @@ func DefaultPingConfig() PingConfig {
 
 // PingHandler responds to ping triggers with deterministic ASCII pong messages.
 type PingHandler struct {
+	mu  sync.RWMutex
 	cfg PingConfig
 }
 
@@ -43,16 +45,39 @@ func NewPingHandler(cfg PingConfig) *PingHandler {
 	return &PingHandler{cfg: cfg}
 }
 
+// UpdateConfig updates the ping handler configuration safely at runtime.
+func (h *PingHandler) UpdateConfig(cfg PingConfig) {
+	def := DefaultPingConfig()
+	if len(cfg.Triggers) == 0 {
+		cfg.Triggers = def.Triggers
+	} else {
+		cfg.Triggers = append([]string(nil), cfg.Triggers...)
+	}
+	if cfg.MaxTriggerLen <= 0 {
+		cfg.MaxTriggerLen = def.MaxTriggerLen
+	}
+	h.mu.Lock()
+	h.cfg = cfg
+	h.mu.Unlock()
+}
+
 // Name returns the handler identifier for registry dispatch.
 func (h *PingHandler) Name() string { return "ping" }
 
 func (h *PingHandler) matches(text string) bool {
+	h.mu.RLock()
+	cfg := h.cfg
+	h.mu.RUnlock()
+	return matchesConfig(text, cfg)
+}
+
+func matchesConfig(text string, cfg PingConfig) bool {
 	t := strings.TrimSpace(text)
-	if t == "" || len(t) > h.cfg.MaxTriggerLen {
+	if t == "" || len(t) > cfg.MaxTriggerLen {
 		return false
 	}
 	stripped := strings.TrimSpace(strings.TrimRight(t, "?!."))
-	for _, trig := range h.cfg.Triggers {
+	for _, trig := range cfg.Triggers {
 		tr := strings.TrimSpace(trig)
 		if strings.EqualFold(t, tr) || (stripped != "" && strings.EqualFold(stripped, strings.TrimRight(tr, "?!."))) {
 			return true
@@ -63,15 +88,18 @@ func (h *PingHandler) matches(text string) bool {
 
 // Handle generates a pong reply when the message text is exactly one of the configured triggers.
 func (h *PingHandler) Handle(ctx Context) (Reply, bool) {
-	if !h.matches(ctx.Event.Text) {
+	h.mu.RLock()
+	cfg := h.cfg
+	h.mu.RUnlock()
+	if !matchesConfig(ctx.Event.Text, cfg) {
 		return Reply{}, false
 	}
-	sender := protocol.SanitizeASCII(ctx.Event.Sender, h.cfg.MaxSenderLen)
+	sender := protocol.SanitizeASCII(ctx.Event.Sender, cfg.MaxSenderLen)
 	reply := "Pong @" + sender + " | " + strconv.Itoa(ctx.Hops) + "h " + formatPath(ctx.Hops, ctx.PathHashes) +
 		" | SNR " + strconv.FormatFloat(ctx.SNR, 'f', 1, 64) + "dB RSSI " + strconv.Itoa(ctx.RSSI)
 	return Reply{
 		ChannelIdx:  ctx.Event.ChannelIdx,
-		Text:        enforceByteLimit(reply, h.cfg.MaxReplyBytes),
+		Text:        enforceByteLimit(reply, cfg.MaxReplyBytes),
 		HandlerName: "ping",
 	}, true
 }

@@ -201,6 +201,31 @@ class TestDiscoverChannels(unittest.TestCase):
         result = asyncio.run(bridge._discover_channels_async(MockMC()))
         self.assertEqual(result, {0: "Public", 5: "#ping"})
 
+    def test_extract_channel_info_prefers_payload_idx_over_fallback(self):
+        class EventObj:
+            def __init__(self, idx, name):
+                self.payload = {"channel_idx": idx, "channel_name": name}
+
+        # Simulates delayed slot 0 reply arriving when loop queried fallback_idx=1.
+        idx, name = bridge._extract_channel_info(EventObj(0, "Public"), 1)
+        self.assertEqual((idx, name), (0, "Public"))
+
+        class ShiftedCommands:
+            async def get_channel(self, idx):
+                if idx == 0:
+                    raise TimeoutError("initial settle")
+                if idx == 1:
+                    return EventObj(0, "Public")
+                if idx == 6:
+                    return EventObj(5, "#ping")
+                return EventObj(idx, "")
+
+        class MockMC:
+            commands = ShiftedCommands()
+
+        result = asyncio.run(bridge._discover_channels_async(MockMC()))
+        self.assertEqual(result, {0: "Public", 5: "#ping"})
+
     def test_keepalive_sets_disconnected_after_two_failures(self):
         class FailingCommands:
             async def get_channel(self, idx):

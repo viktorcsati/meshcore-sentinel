@@ -5,48 +5,74 @@ import (
 
 	"github.com/viktorcsati/meshcore-sentinel/internal/api"
 	"github.com/viktorcsati/meshcore-sentinel/internal/config"
+	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
 	"github.com/viktorcsati/meshcore-sentinel/internal/storage"
 )
 
-// StatusProvider implements api.StatusProvider and api.ReconnectController for the Runner.
+// StatusProvider implements api.StatusProvider and optional control/live interfaces for the Runner.
 type statusProvider struct {
 	runner    *Runner
 	cfg       config.Config
 	collector *storage.Collector
 }
 
-func (r *Runner) statusSnapshot() (connected bool, botName string, autoReconnect bool, attempts int) {
+type runnerSnapshot struct {
+	connected     bool
+	botName       string
+	observeOnly   bool
+	captureMode   string
+	autoReconnect bool
+	attempts      int
+	channelsCount int
+}
+
+func (r *Runner) statusSnapshot() runnerSnapshot {
 	r.mu.RLock()
 	selfOK := r.selfInfoReceived
-	botName = r.liveBotName
-	autoReconnect = r.autoReconnect
-	attempts = r.reconnectAttempts
-	tr := r.transport
-	r.mu.RUnlock()
+	botName := r.liveBotName
 	if botName == "" {
 		botName = r.cfg.BotName
 	}
+	observeOnly := r.cfg.ObserveOnly
+	captureMode := r.cfg.CaptureMode
+	autoReconnect := r.autoReconnect
+	attempts := r.reconnectAttempts
+	channelsCount := len(r.channels)
+	tr := r.transport
+	r.mu.RUnlock()
+
 	trOK := tr != nil && tr.Connected()
-	return selfOK && trOK, botName, autoReconnect, attempts
+	return runnerSnapshot{
+		connected:     selfOK && trOK,
+		botName:       botName,
+		observeOnly:   observeOnly,
+		captureMode:   captureMode,
+		autoReconnect: autoReconnect,
+		attempts:      attempts,
+		channelsCount: channelsCount,
+	}
 }
 
 func (p *statusProvider) Health() map[string]interface{} {
-	connected := false
-	botName := p.cfg.BotName
-	autoReconnect := p.cfg.Bridge.AutoReconnect
-	attempts := 0
+	snap := runnerSnapshot{
+		botName:       p.cfg.BotName,
+		observeOnly:   p.cfg.ObserveOnly,
+		captureMode:   p.cfg.CaptureMode,
+		autoReconnect: p.cfg.Bridge.AutoReconnect,
+	}
 	if p.runner != nil {
-		connected, botName, autoReconnect, attempts = p.runner.statusSnapshot()
+		snap = p.runner.statusSnapshot()
 	}
 	return map[string]interface{}{
 		"status":             "ok",
-		"bot_name":           botName,
+		"bot_name":           snap.botName,
 		"mode":               p.cfg.Bridge.Mode,
-		"observe_only":       p.cfg.ObserveOnly,
-		"capture_mode":       p.cfg.CaptureMode,
-		"radio_connected":    connected,
-		"auto_reconnect":     autoReconnect,
-		"reconnect_attempts": attempts,
+		"observe_only":       snap.observeOnly,
+		"capture_mode":       snap.captureMode,
+		"radio_connected":    snap.connected,
+		"auto_reconnect":     snap.autoReconnect,
+		"reconnect_attempts": snap.attempts,
+		"channels_count":     snap.channelsCount,
 	}
 }
 
@@ -112,6 +138,34 @@ func (p *statusProvider) BufferedEventsForDate(date string) []string {
 		return nil
 	}
 	return p.collector.BufferedLinesForDate(date)
+}
+
+func (p *statusProvider) Channels() []protocol.ChannelInfo {
+	if p.runner == nil {
+		return nil
+	}
+	return p.runner.Channels()
+}
+
+func (p *statusProvider) Settings() map[string]interface{} {
+	if p.runner == nil {
+		return map[string]interface{}{}
+	}
+	return p.runner.Settings()
+}
+
+func (p *statusProvider) UpdateSettings(patch map[string]interface{}) (map[string]interface{}, error) {
+	if p.runner == nil {
+		return map[string]interface{}{}, nil
+	}
+	return p.runner.UpdateSettings(patch)
+}
+
+func (p *statusProvider) SendChannelMessage(channelIdx int, text string) error {
+	if p.runner == nil {
+		return api.ErrRadioDisconnected
+	}
+	return p.runner.SendChannelMessage(channelIdx, text)
 }
 
 // StatusProvider returns an api.StatusProvider for this runner.

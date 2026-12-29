@@ -25,24 +25,31 @@ const (
 	DecisionIgnored            = "ignored"
 )
 
+// ChannelInfo represents a configured channel slot discovered on the radio.
+type ChannelInfo struct {
+	Idx  int    `json:"idx"`
+	Name string `json:"name"`
+}
+
 // InboundEvent is one normalized NDJSON event emitted by meshcore_bridge.py.
 type InboundEvent struct {
-	Type         string   `json:"type"`
-	Timestamp    string   `json:"ts"`
-	ChannelIdx   int      `json:"channel_idx,omitempty"`
-	ChannelName  string   `json:"channel_name,omitempty"`
-	Sender       string   `json:"sender,omitempty"`
-	SenderPubKey string   `json:"sender_pubkey,omitempty"`
-	Text         string   `json:"text,omitempty"`
-	PathLen      int      `json:"path_len,omitempty"`
-	PathHashes   []string `json:"path_hashes,omitempty"`
-	SNR          float64  `json:"snr,omitempty"`
-	RSSI         int      `json:"rssi,omitempty"`
-	PacketHex    string   `json:"packet_hex,omitempty"`
-	PacketHash   string   `json:"packet_hash,omitempty"`
-	BotName      string   `json:"bot_name,omitempty"`
-	BotPubKey    string   `json:"bot_pubkey,omitempty"`
-	Status       string   `json:"status,omitempty"`
+	Type         string        `json:"type"`
+	Timestamp    string        `json:"ts"`
+	ChannelIdx   int           `json:"channel_idx,omitempty"`
+	ChannelName  string        `json:"channel_name,omitempty"`
+	Sender       string        `json:"sender,omitempty"`
+	SenderPubKey string        `json:"sender_pubkey,omitempty"`
+	Text         string        `json:"text,omitempty"`
+	PathLen      int           `json:"path_len,omitempty"`
+	PathHashes   []string      `json:"path_hashes,omitempty"`
+	SNR          float64       `json:"snr,omitempty"`
+	RSSI         int           `json:"rssi,omitempty"`
+	PacketHex    string        `json:"packet_hex,omitempty"`
+	PacketHash   string        `json:"packet_hash,omitempty"`
+	BotName      string        `json:"bot_name,omitempty"`
+	BotPubKey    string        `json:"bot_pubkey,omitempty"`
+	Channels     []ChannelInfo `json:"channels,omitempty"`
+	Status       string        `json:"status,omitempty"`
 }
 
 // OutboundCommand is one NDJSON command written to meshcore_bridge.py stdin.

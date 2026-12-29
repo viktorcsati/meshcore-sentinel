@@ -171,3 +171,14 @@ func (g *Gate) SetBotIdentity(name, pubKey string) {
 		g.botPubKey = pk
 	}
 }
+
+// UpdateConfig updates mutable safety and auto-reply settings at runtime.
+func (g *Gate) UpdateConfig(observeOnly bool, allowedChannels []string, safetyCfg config.SafetyConfig) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.observeOnly = observeOnly
+	if len(allowedChannels) > 0 {
+		g.allowedChannels = append([]string(nil), allowedChannels...)
+	}
+	g.cfg = safetyCfg
+}

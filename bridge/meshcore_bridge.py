@@ -100,17 +100,40 @@ def parse_outbound_command(line: str) -> Optional[Dict[str, Any]]:
     return {"cmd": "send_channel_msg", "channel_idx": int(data.get("channel_idx", 0)), "text": text}
 
 
+def _extract_channel_info(ch_info: Any, fallback_idx: int) -> tuple[int, str]:
+    """Extract (channel_idx, channel_name) from a meshcore_py Event, dict, or object."""
+    obj = getattr(ch_info, "payload", ch_info)
+    raw_idx = None
+    name = ""
+    if isinstance(obj, dict):
+        raw_idx = obj.get("channel_idx")
+        name = str(obj.get("channel_name", "") or "").strip()
+    else:
+        raw_idx = getattr(obj, "channel_idx", None)
+        name = str(getattr(obj, "channel_name", "") or "").strip()
+
+    if not name:
+        if isinstance(ch_info, dict):
+            name = str(ch_info.get("channel_name", "") or "").strip()
+            if raw_idx is None:
+                raw_idx = ch_info.get("channel_idx")
+        else:
+            name = str(getattr(ch_info, "channel_name", "") or "").strip()
+            if raw_idx is None:
+                raw_idx = getattr(ch_info, "channel_idx", None)
+
+    idx = fallback_idx
+    if raw_idx is not None:
+        try:
+            idx = int(raw_idx)
+        except (TypeError, ValueError):
+            idx = fallback_idx
+    return idx, name
+
+
 def _extract_channel_name(ch_info: Any) -> str:
     """Extract channel_name from a meshcore_py Event, dict, or object."""
-    obj = getattr(ch_info, "payload", ch_info)
-    if isinstance(obj, dict):
-        return str(obj.get("channel_name", "")).strip()
-    name = getattr(obj, "channel_name", "")
-    if name:
-        return str(name).strip()
-    if isinstance(ch_info, dict):
-        return str(ch_info.get("channel_name", "")).strip()
-    return str(getattr(ch_info, "channel_name", "") or "").strip()
+    return _extract_channel_info(ch_info, 0)[1]
 
 
 def _discover_channels(mc: Any) -> Dict[int, str]:
@@ -131,16 +154,31 @@ def _discover_channels(mc: Any) -> Dict[int, str]:
 async def _discover_channels_async(mc: Any) -> Dict[int, str]:
     """Async channel discovery supporting awaitable meshcore_py get_channel calls."""
     channels: Dict[int, str] = {}
+    await asyncio.sleep(0.25)
+    failed_zero = False
     for idx in range(8):
         try:
             res = mc.commands.get_channel(idx)
             if inspect.isawaitable(res):
-                res = await asyncio.wait_for(res, timeout=2.0)
-            name = _extract_channel_name(res)
+                res = await asyncio.wait_for(res, timeout=2.5)
+            real_idx, name = _extract_channel_info(res, idx)
             if name:
-                channels[idx] = name
+                channels[real_idx] = name
         except Exception as exc:
+            if idx == 0:
+                failed_zero = True
             _log(f"Failed to get channel {idx}: {exc}")
+
+    if failed_zero and 0 not in channels:
+        try:
+            res = mc.commands.get_channel(0)
+            if inspect.isawaitable(res):
+                res = await asyncio.wait_for(res, timeout=2.5)
+            real_idx, name = _extract_channel_info(res, 0)
+            if name:
+                channels[real_idx] = name
+        except Exception as exc:
+            _log(f"Retry failed for channel 0: {exc}")
 
     _log(f"discovered channels: {channels}")
     return channels
@@ -205,6 +243,7 @@ async def _run_bridge(args: argparse.Namespace) -> int:
         "ts": _utc_now(),
         "bot_name": str(self_info.get("name", "")),
         "bot_pubkey": str(self_info.get("public_key", "")),
+        "channels": [{"idx": k, "name": v} for k, v in sorted(channel_map.items())],
     })
     _emit({"type": "status", "ts": _utc_now(), "status": "connected"})
 
