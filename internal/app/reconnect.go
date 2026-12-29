@@ -54,15 +54,22 @@ func (r *Runner) clearConnectionState() bool {
 	return was
 }
 
+func (r *Runner) recordStatusEvent(ev protocol.InboundEvent) {
+	r.mu.Lock()
+	if ev.Status == "disconnected" && r.lastStatus == "disconnected" {
+		r.mu.Unlock()
+		return
+	}
+	r.lastStatus = ev.Status
+	r.mu.Unlock()
+	r.recordEvent(r.makeRecordedEvent(ev, nil, "", ""))
+}
+
 func (r *Runner) recordStatus(status string) {
-	r.recordEvent(protocol.RecordedEvent{
-		SchemaVersion: protocol.SchemaVersion,
-		RecordedAt:    time.Now().UTC().Format(time.RFC3339),
-		Event: protocol.InboundEvent{
-			Type:      protocol.EventStatus,
-			Timestamp: time.Now().UTC().Format(time.RFC3339),
-			Status:    status,
-		},
+	r.recordStatusEvent(protocol.InboundEvent{
+		Type:      protocol.EventStatus,
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		Status:    status,
 	})
 }
 

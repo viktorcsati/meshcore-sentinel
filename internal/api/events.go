@@ -71,13 +71,24 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 	eventsDir := s.provider.EventsDir()
 	rc, err := openEventFile(eventsDir, path)
-	if err != nil {
+
+	var liveLines []string
+	if live, ok := s.provider.(LiveEventsProvider); ok {
+		liveLines = live.BufferedEventsForDate(path)
+	}
+
+	if err != nil && len(liveLines) == 0 {
 		writeJSONError(w, http.StatusNotFound, "event file not found")
 		return
 	}
-	defer rc.Close()
 
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.WriteHeader(http.StatusOK)
-	io.Copy(w, rc)
+	if err == nil {
+		defer rc.Close()
+		io.Copy(w, rc)
+	}
+	for _, line := range liveLines {
+		io.WriteString(w, line+"\n")
+	}
 }

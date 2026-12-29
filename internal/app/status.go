@@ -100,6 +100,20 @@ func (p *statusProvider) TriggerReconnect() {
 	}
 }
 
+func (p *statusProvider) BufferedDates() []string {
+	if p.collector == nil {
+		return nil
+	}
+	return p.collector.BufferedDates()
+}
+
+func (p *statusProvider) BufferedEventsForDate(date string) []string {
+	if p.collector == nil {
+		return nil
+	}
+	return p.collector.BufferedLinesForDate(date)
+}
+
 // StatusProvider returns an api.StatusProvider for this runner.
 func (r *Runner) StatusProvider() api.StatusProvider {
 	return &statusProvider{runner: r, cfg: r.cfg, collector: r.collector}

@@ -16,9 +16,36 @@ func NewRunner(cfg config.Config) (*Runner, error) {
 	return buildRunner(cfg)
 }
 
+// startPeriodicFlush flushes buffered events at the configured interval until stopped.
+func (r *Runner) startPeriodicFlush(ctx context.Context) func() {
+	sec := r.cfg.Storage.FlushIntervalSec
+	if sec <= 0 || r.collector == nil {
+		return func() {}
+	}
+	ticker := time.NewTicker(time.Duration(sec) * time.Second)
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				ticker.Stop()
+				return
+			case <-done:
+				ticker.Stop()
+				return
+			case <-ticker.C:
+				_ = r.collector.Flush()
+			}
+		}
+	}()
+	return func() { close(done) }
+}
+
 // Run blocks until ctx is cancelled, processing events from transport.Events().
 // When a transportFactory is configured, Run supervises reconnects automatically.
 func (r *Runner) Run(ctx context.Context) error {
+	stopFlush := r.startPeriodicFlush(ctx)
+	defer stopFlush()
 	if r.transportFactory != nil {
 		return r.runSupervised(ctx)
 	}
@@ -48,6 +75,8 @@ func (r *Runner) handleEvent(ev protocol.InboundEvent) {
 		r.recordRXLog(ev)
 	case protocol.EventChannelMsg:
 		r.handleChannelMsg(ev)
+	case protocol.EventStatus:
+		r.recordStatusEvent(ev)
 	default:
 		rec := r.makeRecordedEvent(ev, nil, "", "")
 		r.recordEvent(rec)
@@ -59,6 +88,7 @@ func (r *Runner) handleSelfInfo(ev protocol.InboundEvent) {
 	r.gate.SetBotIdentity(ev.BotName, ev.BotPubKey)
 	r.mu.Lock()
 	r.selfInfoReceived = true
+	r.lastStatus = "connected"
 	if ev.BotName != "" {
 		r.liveBotName = ev.BotName
 	}
@@ -146,7 +176,7 @@ func (r *Runner) makeRecordedEvent(ev protocol.InboundEvent, match *correlator.C
 		rec.PathHashes = match.PathHashes
 		rec.SNR = match.SNR
 		rec.RSSI = match.RSSI
-	} else if ev.Type == protocol.EventChannelMsg {
+	} else if ev.Type == protocol.EventChannelMsg || ev.Type == protocol.EventRXLogData {
 		rec.Hops = ev.PathLen
 		rec.PathHashes = ev.PathHashes
 		rec.SNR = ev.SNR

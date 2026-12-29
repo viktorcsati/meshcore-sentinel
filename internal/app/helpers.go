@@ -34,6 +34,7 @@ type Runner struct {
 	mu                sync.RWMutex
 	selfInfoReceived  bool
 	liveBotName       string
+	lastStatus        string
 	autoReconnect     bool
 	reconnectAttempts int
 	reconnectNotify   chan struct{}

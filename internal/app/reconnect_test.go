@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -177,5 +178,46 @@ func TestSupervisedStandbyAndLiveToggleResume(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Run error: %v", err)
+	}
+}
+
+func TestRecordStatusEventDeduplicatesDisconnectedAndCopiesRXLogRF(t *testing.T) {
+	r := newSupervisedTestRunner(t, false)
+
+	// Consecutive disconnected events (e.g. bridge status + supervisor status) yield only one.
+	r.recordStatusEvent(protocol.InboundEvent{Type: protocol.EventStatus, Status: "disconnected"})
+	r.recordStatus("disconnected")
+	r.recordStatus("disconnected")
+
+	// Connected resets the lastStatus, so a subsequent disconnected is recorded again.
+	r.handleEvent(protocol.InboundEvent{Type: protocol.EventSelfInfo, BotName: "NHPing"})
+	r.recordStatus("disconnected")
+
+	// RX log event must populate Hops, PathHashes, SNR, RSSI on RecordedEvent.
+	r.handleEvent(protocol.InboundEvent{
+		Type:       protocol.EventRXLogData,
+		PathLen:    2,
+		PathHashes: []string{"ab", "cd"},
+		SNR:        6.5,
+		RSSI:       -88,
+		PacketHash: "deadbeef",
+	})
+
+	dates := r.collector.BufferedDates()
+	if len(dates) != 1 {
+		t.Fatalf("expected 1 buffered date, got %v", dates)
+	}
+	lines := r.collector.BufferedLinesForDate(dates[0])
+	// Expected: 1st disconnected, self_info, 2nd disconnected, rx_log_data => 4 total.
+	if len(lines) != 4 {
+		t.Fatalf("expected 4 deduplicated events, got %d:\n%s", len(lines), strings.Join(lines, "\n"))
+	}
+
+	var rxRec protocol.RecordedEvent
+	if err := json.Unmarshal([]byte(lines[3]), &rxRec); err != nil {
+		t.Fatalf("unmarshal rx record: %v", err)
+	}
+	if rxRec.Hops != 2 || len(rxRec.PathHashes) != 2 || rxRec.SNR != 6.5 || rxRec.RSSI != -88 {
+		t.Fatalf("expected RX RF fields on RecordedEvent, got %+v", rxRec)
 	}
 }

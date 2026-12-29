@@ -475,3 +475,51 @@ func TestShouldLogChannel(t *testing.T) {
 		})
 	}
 }
+
+func TestBufferedDatesAndLines_ClearedAfterFlush(t *testing.T) {
+	cfg := config.StorageConfig{
+		DataDir:       t.TempDir(),
+		FlushMaxBytes: 1 << 20,
+	}
+	c := NewCollector(cfg, "all", true, true, true)
+
+	ev1 := protocol.RecordedEvent{
+		SchemaVersion: 1,
+		RecordedAt:    "2026-12-28T23:55:00Z",
+		Event:         protocol.InboundEvent{Type: "status", Status: "connected"},
+	}
+	ev2 := protocol.RecordedEvent{
+		SchemaVersion: 1,
+		RecordedAt:    "2026-12-29T00:05:00Z",
+		Event:         protocol.InboundEvent{Type: "channel_msg", ChannelName: "#ping", Text: "ping"},
+	}
+	if err := c.AddEvent(ev1); err != nil {
+		t.Fatalf("AddEvent ev1: %v", err)
+	}
+	if err := c.AddEvent(ev2); err != nil {
+		t.Fatalf("AddEvent ev2: %v", err)
+	}
+
+	dates := c.BufferedDates()
+	if len(dates) != 2 || dates[0] != "2026-12-29" || dates[1] != "2026-12-28" {
+		t.Fatalf("unexpected buffered dates: %v", dates)
+	}
+	lines29 := c.BufferedLinesForDate("2026-12-29")
+	if len(lines29) != 1 {
+		t.Fatalf("expected 1 line for 2026-12-29, got %d", len(lines29))
+	}
+	lines28 := c.BufferedLinesForDate("2026-12-28")
+	if len(lines28) != 1 {
+		t.Fatalf("expected 1 line for 2026-12-28, got %d", len(lines28))
+	}
+
+	if err := c.Flush(); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+	if got := c.BufferedDates(); len(got) != 0 {
+		t.Fatalf("expected no buffered dates after flush, got %v", got)
+	}
+	if got := c.BufferedLinesForDate("2026-12-29"); len(got) != 0 {
+		t.Fatalf("expected no buffered lines after flush, got %v", got)
+	}
+}

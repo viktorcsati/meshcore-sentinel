@@ -21,6 +21,13 @@ type ReconnectController interface {
 	TriggerReconnect()
 }
 
+// LiveEventsProvider is an optional interface implemented by providers that expose
+// in-memory buffered events not yet flushed to disk.
+type LiveEventsProvider interface {
+	BufferedDates() []string
+	BufferedEventsForDate(date string) []string
+}
+
 // Server holds dependencies for the read-only LAN HTTP export API.
 type Server struct {
 	provider    StatusProvider

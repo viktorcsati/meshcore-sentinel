@@ -2,10 +2,12 @@ package api
 
 import (
 	"compress/gzip"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -145,5 +147,78 @@ func TestHandleEvents_MissingFile(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("expected status 404, got %d", rec.Code)
+	}
+}
+
+type mockLiveProvider struct {
+	mockProviderForEvents
+	bufDates  []string
+	bufEvents map[string][]string
+}
+
+func (m *mockLiveProvider) BufferedDates() []string {
+	return m.bufDates
+}
+
+func (m *mockLiveProvider) BufferedEventsForDate(date string) []string {
+	return m.bufEvents[date]
+}
+
+func TestHandleDatesAndEvents_MergesLiveBufferWithDisk(t *testing.T) {
+	tmpDir := t.TempDir()
+	diskDate := "2026-12-28"
+	memOnlyDate := "2026-12-29"
+
+	if err := os.WriteFile(filepath.Join(tmpDir, diskDate+".jsonl"), []byte(`{"recorded_at":"2026-12-28T23:00:00Z","event":{"type":"status","status":"connected"}}`+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	provider := &mockLiveProvider{
+		mockProviderForEvents: mockProviderForEvents{eventsDir: tmpDir},
+		bufDates:              []string{memOnlyDate, diskDate},
+		bufEvents: map[string][]string{
+			diskDate:    {`{"recorded_at":"2026-12-28T23:59:00Z","event":{"type":"channel_msg","text":"from-ram"}}`},
+			memOnlyDate: {`{"recorded_at":"2026-12-29T00:01:00Z","event":{"type":"channel_msg","text":"live-only"}}`},
+		},
+	}
+	server := NewServer(provider, "")
+	mux := server.NewMux()
+
+	// /api/dates should include both dates descending.
+	reqDates := httptest.NewRequest("GET", "/api/dates", nil)
+	recDates := httptest.NewRecorder()
+	mux.ServeHTTP(recDates, reqDates)
+	if recDates.Code != http.StatusOK {
+		t.Fatalf("dates status=%d", recDates.Code)
+	}
+	var dates []string
+	if err := json.NewDecoder(recDates.Body).Decode(&dates); err != nil {
+		t.Fatalf("decode dates: %v", err)
+	}
+	if len(dates) != 2 || dates[0] != memOnlyDate || dates[1] != diskDate {
+		t.Fatalf("expected [%s %s], got %v", memOnlyDate, diskDate, dates)
+	}
+
+	// Disk + buffer merge for 2026-12-28.
+	reqMerged := httptest.NewRequest("GET", "/api/events/"+diskDate+".jsonl", nil)
+	recMerged := httptest.NewRecorder()
+	mux.ServeHTTP(recMerged, reqMerged)
+	if recMerged.Code != http.StatusOK {
+		t.Fatalf("merged events status=%d", recMerged.Code)
+	}
+	mergedBody := recMerged.Body.String()
+	if !strings.Contains(mergedBody, `"status":"connected"`) || !strings.Contains(mergedBody, `"from-ram"`) {
+		t.Fatalf("expected both disk and RAM lines, got:\n%s", mergedBody)
+	}
+
+	// Buffer-only date 2026-12-29 (no file on disk).
+	reqMem := httptest.NewRequest("GET", "/api/events/"+memOnlyDate+".jsonl", nil)
+	recMem := httptest.NewRecorder()
+	mux.ServeHTTP(recMem, reqMem)
+	if recMem.Code != http.StatusOK {
+		t.Fatalf("mem-only events status=%d", recMem.Code)
+	}
+	if !strings.Contains(recMem.Body.String(), `"live-only"`) {
+		t.Fatalf("expected live-only event, got %q", recMem.Body.String())
 	}
 }

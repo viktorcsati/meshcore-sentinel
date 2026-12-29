@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 
@@ -22,6 +23,7 @@ type Collector struct {
 	allowedChans  []string
 	mu            sync.Mutex
 	buffer        []string
+	bufferDates   []string
 	bufferedBytes int64
 	lastFlushAt   time.Time
 	diskBytes     int64
@@ -38,6 +40,7 @@ func NewCollector(cfg config.StorageConfig, captureMode string, logRXRaw, logAdv
 		logOtherChans: logOtherChannels,
 		allowedChans:  append([]string(nil), DefaultAllowedChannels...),
 		buffer:        make([]string, 0),
+		bufferDates:   make([]string, 0),
 		diskBytes:     0,
 		clock:         time.Now,
 	}
@@ -65,6 +68,7 @@ func (c *Collector) AddEvent(ev protocol.RecordedEvent) error {
 	}
 
 	c.buffer = append(c.buffer, string(line))
+	c.bufferDates = append(c.bufferDates, eventDateKey(ev, c.clock()))
 	c.bufferedBytes += int64(len(line))
 
 	if c.cfg.FlushMaxBytes > 0 && c.bufferedBytes >= int64(c.cfg.FlushMaxBytes) {
@@ -124,6 +128,7 @@ func (c *Collector) flush() error {
 
 	c.diskBytes += int64(n)
 	c.buffer = c.buffer[:0]
+	c.bufferDates = c.bufferDates[:0]
 	c.bufferedBytes = 0
 	c.lastFlushAt = now
 
@@ -160,4 +165,48 @@ func (c *Collector) Stats() map[string]interface{} {
 	}
 
 	return stats
+}
+
+// eventDateKey returns YYYY-MM-DD from ev.RecordedAt when valid, falling back to now UTC.
+func eventDateKey(ev protocol.RecordedEvent, now time.Time) string {
+	if len(ev.RecordedAt) >= 10 {
+		cand := ev.RecordedAt[:10]
+		if _, err := time.Parse("2006-01-02", cand); err == nil {
+			return cand
+		}
+	}
+	return now.UTC().Format("2006-01-02")
+}
+
+// BufferedDates returns unique YYYY-MM-DD dates currently held in RAM, sorted descending.
+func (c *Collector) BufferedDates() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	dateSet := make(map[string]struct{}, len(c.bufferDates))
+	for _, d := range c.bufferDates {
+		if d != "" {
+			dateSet[d] = struct{}{}
+		}
+	}
+	dates := make([]string, 0, len(dateSet))
+	for d := range dateSet {
+		dates = append(dates, d)
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(dates)))
+	return dates
+}
+
+// BufferedLinesForDate returns a copy of in-RAM NDJSON lines matching the given YYYY-MM-DD date.
+func (c *Collector) BufferedLinesForDate(date string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	var lines []string
+	for i, d := range c.bufferDates {
+		if d == date {
+			lines = append(lines, c.buffer[i])
+		}
+	}
+	return lines
 }

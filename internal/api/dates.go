@@ -16,6 +16,9 @@ var dateFileRegexp = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?$`)
 func extractDatesFromDir(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return []string{}, nil
+		}
 		return nil, err
 	}
 
@@ -48,6 +51,24 @@ func (s *Server) handleDates(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "failed to read events directory")
 		return
+	}
+
+	if live, ok := s.provider.(LiveEventsProvider); ok {
+		dateSet := make(map[string]struct{}, len(dates))
+		for _, d := range dates {
+			dateSet[d] = struct{}{}
+		}
+		for _, d := range live.BufferedDates() {
+			if d != "" {
+				dateSet[d] = struct{}{}
+			}
+		}
+		merged := make([]string, 0, len(dateSet))
+		for d := range dateSet {
+			merged = append(merged, d)
+		}
+		sort.Sort(sort.Reverse(sort.StringSlice(merged)))
+		dates = merged
 	}
 
 	w.Header().Set("Content-Type", "application/json")
