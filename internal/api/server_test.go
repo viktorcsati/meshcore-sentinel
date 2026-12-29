@@ -7,37 +7,11 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
+
 	"os"
 	"path/filepath"
 	"testing"
 )
-
-// mockStatusProvider is a test double for StatusProvider with configurable directories.
-type mockStatusProvider struct {
-	summariesDir string
-	eventsDir    string
-}
-
-func (m *mockStatusProvider) Health() map[string]interface{} {
-	return map[string]interface{}{"status": "ok", "observe_only": true, "radio_connected": false, "capture_mode": "ndjson"}
-}
-func (m *mockStatusProvider) StorageStats() map[string]interface{} {
-	return map[string]interface{}{"files": 0}
-}
-func (m *mockStatusProvider) SummariesDir() string { return m.summariesDir }
-func (m *mockStatusProvider) EventsDir() string    { return m.eventsDir }
-
-// newTestServer creates a Server with mock provider and httptest.Server for testing.
-func newTestServer(t *testing.T, token string) (*httptest.Server, *mockStatusProvider) {
-	t.Helper()
-	summaries := t.TempDir()
-	events := t.TempDir()
-	provider := &mockStatusProvider{summariesDir: summaries, eventsDir: events}
-	srv := NewServer(provider, token)
-	ts := httptest.NewServer(srv.NewMux())
-	return ts, provider
-}
 
 func TestAuthRejects(t *testing.T) {
 	ts, _ := newTestServer(t, "secret")
