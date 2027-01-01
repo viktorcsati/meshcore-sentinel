@@ -64,6 +64,11 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	path = strings.TrimSuffix(path, ".jsonl")
 	path = strings.TrimSuffix(path, ".gz")
 
+	if path == "recent" {
+		s.handleRecentEvents(w, r)
+		return
+	}
+
 	if path == "" || !dateRegexp.MatchString(path) {
 		writeJSONError(w, http.StatusBadRequest, "invalid date format")
 		return

@@ -80,4 +80,25 @@ func TestDashboard_NoRegression(t *testing.T) {
 	if !strings.Contains(ct2, "application/json") {
 		t.Errorf("/api/summaries: expected application/json, got %q", ct2)
 	}
+
+	// /app.css and /app.js should be served cleanly from embedded static FS.
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"/app.css", "text/css"},
+		{"/app.js", "javascript"},
+	} {
+		r := httptest.NewRequest("GET", tc.path, nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, r)
+		res := rec.Result()
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("%s: expected 200, got %d", tc.path, res.StatusCode)
+		}
+		if ctAsset := res.Header.Get("Content-Type"); !strings.Contains(ctAsset, tc.want) {
+			t.Errorf("%s: expected Content-Type containing %q, got %q", tc.path, tc.want, ctAsset)
+		}
+	}
 }

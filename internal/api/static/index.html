@@ -3,244 +3,169 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>MeshCore Sentinel</title>
-<style>
-:root{--bg:#1a1a2e;--card:#171f36;--card2:#1d2744;--border:#2b375c;--text:#e6ebf5;--muted:#8f9bb8;--accent:#64ffda;--btn:#1f4e8c}
-*{box-sizing:border-box}
-body{background:#1a1a2e;color:var(--text);font-family:system-ui,-apple-system,sans-serif;margin:0;padding:1rem;line-height:1.4}
-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;border-bottom:1px solid var(--border);padding-bottom:.75rem;margin-bottom:.75rem}
-.brand,.statusbar-left,.statusbar-right,.authbar{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}
-h1{font-size:1.3rem;margin:0;color:var(--accent)}
-h2{font-size:1.05rem;margin:0 0 .6rem 0;color:var(--accent)}
-h3{font-size:.9rem;margin:0 0 .5rem 0;color:var(--text)}
-.pill{display:inline-flex;align-items:center;gap:.35rem;padding:.2rem .6rem;border-radius:999px;font-size:.78rem;font-weight:600;border:1px solid var(--border);background:var(--card)}
-.pill.ok{border-color:rgba(46,204,113,.45);color:#7bed9f;background:rgba(46,204,113,.12)}
-.pill.err{border-color:rgba(231,76,60,.45);color:#ff8a80;background:rgba(231,76,60,.12)}
-.pill.warn{border-color:rgba(243,156,18,.5);color:#ffd166;background:rgba(243,156,18,.14)}
-.pill.info{border-color:rgba(100,255,218,.4);color:var(--accent);background:rgba(100,255,218,.1)}
-.statusbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:.55rem .8rem;margin-bottom:.9rem;font-size:.85rem}
-input,select,textarea{background:#11182c;color:var(--text);border:1px solid var(--border);border-radius:5px;padding:.35rem .55rem;font-size:.85rem}
-input[type="number"]{width:5.5rem}
-button{background:var(--btn);color:var(--text);border:1px solid #2d68b8;border-radius:5px;padding:.38rem .8rem;cursor:pointer;font-size:.84rem;font-weight:600}
-button:hover:not(:disabled){filter:brightness(1.15)}
-button:disabled{opacity:.45;cursor:not-allowed}
-button.primary{background:#19725d;border-color:#26a687}
-a{color:var(--accent);text-decoration:none}
-.tabs{display:flex;gap:.4rem;margin-bottom:.9rem;border-bottom:1px solid var(--border);padding-bottom:.4rem}
-.tab-btn{background:transparent;border:1px solid transparent;color:var(--muted);padding:.45rem .9rem;border-radius:6px}
-.tab-btn.active{background:var(--card2);border-color:var(--border);color:var(--accent)}
-.tab-panel{display:none}
-.tab-panel.active{display:block}
-.channels-layout{display:grid;grid-template-columns:250px 1fr;gap:1rem;min-height:460px}
-@media(max-width:760px){.channels-layout{grid-template-columns:1fr}}
-.panel{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:.8rem}
-.chan-list{display:flex;flex-direction:column;gap:.35rem}
-.chan-item{display:flex;align-items:center;justify-content:space-between;gap:.4rem;width:100%;text-align:left;background:var(--card2);border:1px solid var(--border);border-radius:6px;padding:.45rem .6rem;color:var(--text);font-weight:500}
-.chan-item.active{border-color:var(--accent);background:#1b3347}
-.chan-name{display:flex;align-items:center;gap:.4rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.badge{font-size:.7rem;padding:.1rem .38rem;border-radius:4px;background:#243257;color:var(--muted);font-weight:700}
-.badge.auto{background:rgba(100,255,218,.16);color:var(--accent)}
-.badge.live{background:rgba(46,204,113,.16);color:#7bed9f}
-.badge.dry{background:rgba(243,156,18,.16);color:#ffd166}
-.badge.tx{background:rgba(93,173,226,.2);color:#85c1e9}
-.feed-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem;padding-bottom:.5rem;border-bottom:1px solid var(--border)}
-.feed{display:flex;flex-direction:column;gap:.55rem;max-height:420px;overflow-y:auto;padding-right:.25rem;margin-bottom:.75rem}
-.msg-card{background:var(--card2);border:1px solid var(--border);border-radius:7px;padding:.55rem .7rem}
-.msg-card.out{background:#162d3d;border-color:rgba(100,255,218,.45);border-left:3px solid var(--accent);margin-left:1.25rem}
-.msg-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.4rem;font-size:.78rem;color:var(--muted);margin-bottom:.25rem}
-.msg-sender{color:var(--accent);font-weight:700}
-.msg-body{font-size:.92rem;word-break:break-word}
-.msg-footer{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.35rem;font-size:.76rem;color:var(--muted);align-items:center}
-.empty{color:var(--muted);font-style:italic;padding:1.2rem;text-align:center;border:1px dashed var(--border);border-radius:6px}
-.composer{display:flex;gap:.5rem;align-items:center;border-top:1px solid var(--border);padding-top:.65rem}
-.composer input{flex:1}
-.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:.9rem}
-.mode-box{display:flex;flex-direction:column;gap:.45rem;margin-bottom:.6rem}
-.mode-opt{display:flex;align-items:flex-start;gap:.5rem;padding:.5rem;border:1px solid var(--border);border-radius:6px;background:var(--card2);cursor:pointer}
-.form-row{display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.45rem;font-size:.86rem}
-.chan-checks{display:flex;flex-wrap:wrap;gap:.5rem;margin:.4rem 0 .6rem 0}
-.chan-check{display:inline-flex;align-items:center;gap:.35rem;background:var(--card2);border:1px solid var(--border);border-radius:5px;padding:.25rem .55rem;font-size:.84rem}
-.preview{background:#101627;border:1px solid var(--border);border-radius:5px;padding:.45rem .6rem;font-family:monospace;font-size:.8rem;color:var(--accent);word-break:break-all}
-.msg-status{font-size:.83rem;margin-left:.5rem}
-.msg-status.ok{color:#7bed9f}
-.msg-status.err{color:#ff8a80}
-.filters{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-bottom:.75rem}
-.table-wrap{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:.82rem}
-th,td{text-align:left;padding:.35rem .5rem;border-bottom:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
-pre{background:#101627;border:1px solid var(--border);border-radius:6px;padding:.75rem;overflow-x:auto;font-size:.8rem}
-</style>
+<title>MeshCore Sentinel — EU_868 Observatory</title>
+<style>body{background:#0e131e;color:#dee2f2;margin:0}</style>
+<link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <header>
-  <div class="brand">
-    <h1>MeshCore Sentinel</h1>
-    <span id="radio-connected" class="pill err">Radio: Disconnected</span>
-    <span id="mode-display" class="pill info">OBSERVE-ONLY</span>
+  <div class="header-top">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.4"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.4"/><path d="M19.1 4.9C23 8.8 23 15.2 19.1 19.1"/></svg>
+      </div>
+      <div>
+        <h1>MeshCore Sentinel</h1>
+      </div>
+      <div class="header-divider"></div>
+      <span id="radio-connected" class="pill err">Radio: Disconnected</span>
+      <span id="mode-display" class="pill info">OBSERVE-ONLY</span>
+    </div>
+    <div class="authbar">
+      <input type="password" id="token-input" placeholder="Bearer token..." aria-label="Bearer token">
+      <button type="button" id="save-token-btn">Set Token</button>
+    </div>
   </div>
-  <div class="authbar">
-    <input type="password" id="token-input" placeholder="Bearer token">
-    <button onclick="saveToken()">Set Token</button>
-  </div>
+  <nav class="tabs" aria-label="Primary sections">
+    <button type="button" class="tab-btn active" data-tab="channels">Channels</button>
+    <button type="button" class="tab-btn" data-tab="settings">Auto-Reply &amp; Settings</button>
+    <button type="button" class="tab-btn" data-tab="activity">Activity &amp; RF Log</button>
+  </nav>
 </header>
 
 <div id="status" class="statusbar">
   <div class="statusbar-left">
-    <span>Capture: <strong id="capture-mode">—</strong></span>
-    <span>Storage: <strong id="storage-stats">—</strong></span>
-    <span>Channels: <strong id="channels-count">0</strong></span>
+    <span class="stat-item">Capture: <strong id="capture-mode" class="stat-tag">—</strong></span>
+    <span class="stat-sep"></span>
+    <span class="stat-item">Storage: <strong id="storage-stats">—</strong></span>
+    <span class="stat-sep"></span>
+    <span class="stat-item">Channels: <strong id="channels-count">0</strong></span>
   </div>
   <div class="statusbar-right">
-    <label><input type="checkbox" id="auto-reconnect"> Auto-reconnect (<span id="reconnect-attempts">0</span> tries)</label>
-    <button id="reconnect-now">Reconnect Now</button>
-    <label><input type="checkbox" id="auto-refresh" checked> Auto-refresh (5s)</label>
+    <label class="toggle-lbl"><input type="checkbox" id="auto-reconnect"> Auto-reconnect (<span id="reconnect-attempts">0</span> tries)</label>
+    <button type="button" id="reconnect-now" class="btn-ghost">Reconnect Now</button>
+    <span class="stat-sep"></span>
+    <label class="toggle-lbl"><input type="checkbox" id="auto-refresh" checked> Auto-refresh (5s)</label>
   </div>
 </div>
 
-<nav class="tabs">
-  <button class="tab-btn active" data-tab="channels">Channels</button>
-  <button class="tab-btn" data-tab="settings">Auto-Reply &amp; Settings</button>
-  <button class="tab-btn" data-tab="activity">Activity &amp; RF Log</button>
-</nav>
+<main class="workspace">
+  <section id="tab-channels" class="tab-panel active">
+    <div class="channels-layout">
+      <aside class="panel sidebar-panel">
+        <div class="sidebar-head">
+          <div>
+            <h3>Radio Channels</h3>
+            <p class="sidebar-sub">EU_868 · Multi-day Monitor</p>
+          </div>
+        </div>
+        <div id="channel-list" class="chan-list"></div>
+      </aside>
 
-<section id="tab-channels" class="tab-panel active">
-  <div class="channels-layout">
-    <aside class="panel"><h3>Radio Channels</h3><div id="channel-list" class="chan-list"></div></aside>
-    <div class="panel">
-      <div class="feed-header">
-        <div><strong id="selected-chan-title">All Channels</strong><span id="selected-chan-meta" class="badge" style="margin-left:.4rem">Live + Buffered</span></div>
-        <div><label>Date <select id="chat-date"></select></label></div>
-      </div>
-      <div id="channel-feed" class="feed"></div>
-      <div class="composer">
-        <input type="text" id="send-text" maxlength="150" placeholder="Select a channel slot to send message...">
-        <span id="send-bytes" class="badge">0/135 B</span>
-        <button id="send-btn" class="primary">Send</button>
-      </div>
-      <div id="send-feedback" class="msg-status" style="margin-top:.35rem"></div>
-    </div>
-  </div>
-</section>
+      <div class="panel chat-panel">
+        <div class="feed-header">
+          <div class="feed-title-wrap">
+            <strong id="selected-chan-title">All Channels</strong>
+            <span id="selected-chan-meta" class="badge">Live + Buffered</span>
+            <span id="chat-history-meta" class="history-pill">Multi-day stream · Last 30 days</span>
+          </div>
+          <button type="button" id="load-older-btn" class="btn-ghost hidden">Load older messages</button>
+        </div>
 
-<section id="tab-settings" class="tab-panel">
-  <div class="settings-grid">
-    <div class="panel">
-      <h2>Auto-Reply Mode &amp; Channels</h2>
-      <div class="mode-box">
-        <label class="mode-opt"><input type="radio" name="tx-mode" id="mode-observe" value="observe" checked><div><strong>Observe-Only (Dry-Run)</strong><br><small style="color:var(--muted)">Logs trigger decisions without transmitting on LoRa RF.</small></div></label>
-        <label class="mode-opt"><input type="radio" name="tx-mode" id="mode-live" value="live"><div><strong>Live Auto-Reply</strong><br><small style="color:var(--muted)">Replies automatically on allowed channels when triggers match.</small></div></label>
-      </div>
-      <h3>Auto-Reply Allowed Channels</h3>
-      <div id="settings-chan-checks" class="chan-checks"></div>
-      <div class="form-row"><label for="cfg-custom-channels">Extra channels (comma-sep)</label><input type="text" id="cfg-custom-channels" placeholder="#ping"></div>
-      <h3>Triggers &amp; Reply Message</h3>
-      <div class="form-row"><label for="cfg-triggers">Exact triggers (comma-sep)</label><input type="text" id="cfg-triggers" style="width:60%" placeholder="ping, ping?, !ping, test"></div>
-      <div class="form-row"><label for="cfg-max-trigger-len">Max trigger length (bytes)</label><input type="number" id="cfg-max-trigger-len" min="1" max="120"></div>
-      <div class="form-row"><label for="cfg-reply-template">Reply template</label><input type="text" id="cfg-reply-template" style="width:65%" placeholder="Pong @{sender} | {hops}h {path} | SNR {snr}dB RSSI {rssi}"></div>
-      <div id="tpl-tokens" class="chan-checks"><button type="button" class="badge tpl-ins" data-tok="{sender}">+{sender}</button><button type="button" class="badge tpl-ins" data-tok="{origin}">+{origin}</button><button type="button" class="badge tpl-ins" data-tok="{hops}">+{hops}</button><button type="button" class="badge tpl-ins" data-tok="{path}">+{path}</button><button type="button" class="badge tpl-ins" data-tok="{snr}">+{snr}</button><button type="button" class="badge tpl-ins" data-tok="{rssi}">+{rssi}</button><button type="button" class="badge tpl-ins" data-tok="{channel}">+{channel}</button><button type="button" class="badge tpl-ins" data-tok="{bot}">+{bot}</button><button type="button" class="badge" id="tpl-reset-btn">Reset Default</button></div>
-      <div class="form-row" style="margin-top:.5rem"><h3 style="margin:0">Reply Preview</h3><span id="reply-preview-bytes" class="badge">0/135 B</span></div>
-      <div id="reply-preview" class="preview">Pong @Sender | 2h ab12&gt;cd34 | SNR 6.5dB RSSI -88</div>
-    </div>
-    <div class="panel">
-      <h2>Reply Bounds &amp; EU_868 Rate Limits</h2>
-      <div class="form-row"><label for="cfg-max-reply-bytes">Max reply bytes (32..150)</label><input type="number" id="cfg-max-reply-bytes" min="32" max="150"></div>
-      <div class="form-row"><label for="cfg-max-sender-len">Max sender length</label><input type="number" id="cfg-max-sender-len" min="1" max="64"></div>
-      <div class="form-row"><label for="cfg-max-hops">Max response hops</label><input type="number" id="cfg-max-hops" min="0" max="15"></div>
-      <div class="form-row"><label for="cfg-jitter-min">Jitter min (ms)</label><input type="number" id="cfg-jitter-min" min="0" max="30000"></div>
-      <div class="form-row"><label for="cfg-jitter-max">Jitter max (ms)</label><input type="number" id="cfg-jitter-max" min="0" max="30000"></div>
-      <div class="form-row"><label for="cfg-dedup-sec">Dedup window (sec)</label><input type="number" id="cfg-dedup-sec" min="0"></div>
-      <div class="form-row"><label for="cfg-cooldown-sec">Sender cooldown (sec)</label><input type="number" id="cfg-cooldown-sec" min="0"></div>
-      <div class="form-row"><label for="cfg-spacing-sec">Channel spacing (sec)</label><input type="number" id="cfg-spacing-sec" min="0"></div>
-      <div class="form-row"><label for="cfg-max-tx-10m">Max TX per 10 min</label><input type="number" id="cfg-max-tx-10m" min="0"></div>
-      <div class="form-row"><label for="cfg-max-tx-1h">Max TX per hour</label><input type="number" id="cfg-max-tx-1h" min="0"></div>
-    </div>
-    <div class="panel">
-      <h2>Capture &amp; Connection</h2>
-      <div class="form-row"><label for="cfg-capture-mode">Capture mode</label><select id="cfg-capture-mode"><option value="all">all</option><option value="ping_only">ping_only</option></select></div>
-      <div class="form-row"><label for="cfg-log-rx">Log raw RX packets</label><input type="checkbox" id="cfg-log-rx"></div>
-      <div class="form-row"><label for="cfg-log-adverts">Log node adverts</label><input type="checkbox" id="cfg-log-adverts"></div>
-      <div class="form-row"><label for="cfg-log-other">Log non-allowlisted channels</label><input type="checkbox" id="cfg-log-other"></div>
-      <div class="form-row"><label for="cfg-auto-reconnect">Auto-reconnect serial bridge</label><input type="checkbox" id="cfg-auto-reconnect"></div>
-      <div style="margin-top:1rem;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap">
-        <button id="save-settings-btn" class="primary">Save Settings</button>
-        <button id="reload-settings-btn">Reload</button>
-        <span id="settings-feedback" class="msg-status"></span>
+        <div id="channel-feed" class="feed"></div>
+
+        <div class="composer">
+          <input type="text" id="send-text" maxlength="150" placeholder="Select a discovered channel on the left to send...">
+          <span id="send-bytes" class="badge mono-num">0/135 B</span>
+          <button type="button" id="send-btn" class="primary">Send</button>
+        </div>
+        <div id="send-feedback" class="msg-status"></div>
       </div>
     </div>
-  </div>
-</section>
+  </section>
 
-<section id="tab-activity" class="tab-panel">
-  <div class="panel" style="margin-bottom:.9rem">
-    <div class="filters">
-      <label>Date <select id="event-date"></select></label>
-      <label>Type <select id="filter-type"><option value="">All</option></select></label>
-      <label>Channel <select id="filter-channel"><option value="">All</option></select></label>
-      <label>Decision <select id="filter-decision"><option value="">All</option></select></label>
-      <input type="text" id="filter-search" placeholder="Search text/sender">
-      <button onclick="applyFilters()">Apply</button>
+  <section id="tab-settings" class="tab-panel">
+    <div class="settings-grid">
+      <div class="panel">
+        <h2>Auto-Reply Mode &amp; Channels</h2>
+        <div class="mode-box">
+          <label class="mode-opt"><input type="radio" name="tx-mode" id="mode-observe" value="observe" checked><div><strong>Observe-Only (Dry-Run)</strong><br><small>Logs trigger decisions without transmitting on LoRa RF.</small></div></label>
+          <label class="mode-opt"><input type="radio" name="tx-mode" id="mode-live" value="live"><div><strong>Live Auto-Reply</strong><br><small>Replies automatically on allowed channels when triggers match.</small></div></label>
+        </div>
+        <h3>Auto-Reply Allowed Channels</h3>
+        <div id="settings-chan-checks" class="chan-checks"></div>
+        <div class="form-row"><label for="cfg-custom-channels">Extra channels (comma-sep)</label><input type="text" id="cfg-custom-channels" placeholder="#ping"></div>
+        <h3>Triggers &amp; Reply Message</h3>
+        <div class="form-row"><label for="cfg-triggers">Exact triggers (comma-sep)</label><input type="text" id="cfg-triggers" class="input-wide" placeholder="ping, ping?, !ping, test"></div>
+        <div class="form-row"><label for="cfg-max-trigger-len">Max trigger length (bytes)</label><input type="number" id="cfg-max-trigger-len" min="1" max="120"></div>
+        <div class="form-row"><label for="cfg-reply-template">Reply template</label><input type="text" id="cfg-reply-template" class="input-wide" placeholder="Pong @{sender} | {hops}h {path} | SNR {snr}dB RSSI {rssi}"></div>
+        <div id="tpl-tokens" class="chan-checks">
+          <button type="button" class="badge tpl-ins" data-tok="{sender}">+{sender}</button>
+          <button type="button" class="badge tpl-ins" data-tok="{origin}">+{origin}</button>
+          <button type="button" class="badge tpl-ins" data-tok="{hops}">+{hops}</button>
+          <button type="button" class="badge tpl-ins" data-tok="{path}">+{path}</button>
+          <button type="button" class="badge tpl-ins" data-tok="{snr}">+{snr}</button>
+          <button type="button" class="badge tpl-ins" data-tok="{rssi}">+{rssi}</button>
+          <button type="button" class="badge tpl-ins" data-tok="{channel}">+{channel}</button>
+          <button type="button" class="badge tpl-ins" data-tok="{bot}">+{bot}</button>
+          <button type="button" class="badge" id="tpl-reset-btn">Reset Default</button>
+        </div>
+        <div class="form-row preview-head"><h3>Reply Preview</h3><span id="reply-preview-bytes" class="badge mono-num">0/135 B</span></div>
+        <div id="reply-preview" class="preview">Pong @Sender | 2h ab12&gt;cd34 | SNR 6.5dB RSSI -88</div>
+      </div>
+
+      <div class="panel">
+        <h2>Reply Bounds &amp; EU_868 Rate Limits</h2>
+        <div class="form-row"><label for="cfg-max-reply-bytes">Max reply bytes (32..150)</label><input type="number" id="cfg-max-reply-bytes" min="32" max="150"></div>
+        <div class="form-row"><label for="cfg-max-sender-len">Max sender length</label><input type="number" id="cfg-max-sender-len" min="1" max="64"></div>
+        <div class="form-row"><label for="cfg-max-hops">Max response hops</label><input type="number" id="cfg-max-hops" min="0" max="15"></div>
+        <div class="form-row"><label for="cfg-jitter-min">Jitter min (ms)</label><input type="number" id="cfg-jitter-min" min="0" max="30000"></div>
+        <div class="form-row"><label for="cfg-jitter-max">Jitter max (ms)</label><input type="number" id="cfg-jitter-max" min="0" max="30000"></div>
+        <div class="form-row"><label for="cfg-dedup-sec">Dedup window (sec)</label><input type="number" id="cfg-dedup-sec" min="0"></div>
+        <div class="form-row"><label for="cfg-cooldown-sec">Sender cooldown (sec)</label><input type="number" id="cfg-cooldown-sec" min="0"></div>
+        <div class="form-row"><label for="cfg-spacing-sec">Channel spacing (sec)</label><input type="number" id="cfg-spacing-sec" min="0"></div>
+        <div class="form-row"><label for="cfg-max-tx-10m">Max TX per 10 min</label><input type="number" id="cfg-max-tx-10m" min="0"></div>
+        <div class="form-row"><label for="cfg-max-tx-1h">Max TX per hour</label><input type="number" id="cfg-max-tx-1h" min="0"></div>
+      </div>
+
+      <div class="panel">
+        <h2>Capture &amp; Connection</h2>
+        <div class="form-row"><label for="cfg-capture-mode">Capture mode</label><select id="cfg-capture-mode"><option value="all">all</option><option value="ping_only">ping_only</option></select></div>
+        <div class="form-row"><label for="cfg-log-rx">Log raw RX packets</label><input type="checkbox" id="cfg-log-rx"></div>
+        <div class="form-row"><label for="cfg-log-adverts">Log node adverts</label><input type="checkbox" id="cfg-log-adverts"></div>
+        <div class="form-row"><label for="cfg-log-other">Log non-allowlisted channels</label><input type="checkbox" id="cfg-log-other"></div>
+        <div class="form-row"><label for="cfg-auto-reconnect">Auto-reconnect serial bridge</label><input type="checkbox" id="cfg-auto-reconnect"></div>
+        <div class="settings-actions">
+          <button type="button" id="save-settings-btn" class="primary">Save Settings</button>
+          <button type="button" id="reload-settings-btn" class="btn-ghost">Reload</button>
+          <span id="settings-feedback" class="msg-status"></span>
+        </div>
+      </div>
     </div>
-    <div class="table-wrap"><table id="event-table"><thead><tr><th>Time</th><th>Type</th><th>Channel</th><th>Sender</th><th>Text / Details</th><th>Hops</th><th>Path Hashes</th><th>SNR dB</th><th>RSSI dBm</th><th>Decision</th><th>Reply Text</th><th>Suppress Reason</th></tr></thead><tbody id="event-body"></tbody></table></div>
-  </div>
-  <div id="summary" class="panel">
-    <h2>Daily Summary</h2>
-    <pre id="summary-content">No summary loaded.</pre>
-    <a href="/api/bundle/latest.tar.gz" download>Download Bundle (.tar.gz)</a>
-  </div>
-</section>
+  </section>
 
-<script>
-const state={health:{},channels:[],events:[],dates:[],nodes:[],nodeByPrefix:{},nodeByName:{},selectedChannel:null,radioConnected:false,maxReplyBytes:135,settingsDirty:false,lastFeedSig:'',lastFeedChan:null};
-let refreshTimer=null;
-function getToken(){return sessionStorage.getItem('meshcore_token')||''}
-function saveToken(){sessionStorage.setItem('meshcore_token',document.getElementById('token-input').value);loadAll();loadSettings()}
-async function apiFetch(url,opts){const o=opts||{};const h=Object.assign({},o.headers||{});const t=getToken();if(t)h['Authorization']='Bearer '+t;let r=await fetch(url,Object.assign({},o,{headers:h}));if(r.status===401){const tok=prompt('Enter bearer token:');if(tok){sessionStorage.setItem('meshcore_token',tok);h['Authorization']='Bearer '+tok;r=await fetch(url,Object.assign({},o,{headers:h}))}}return r}
-function switchTab(name){document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));document.querySelectorAll('.tab-panel').forEach(p=>p.classList.toggle('active',p.id==='tab-'+name));if(name==='settings'&&!state.settingsDirty)loadSettings()}
-async function loadHealth(){try{const r=await apiFetch('/api/health');if(!r.ok)return;const d=await r.json();state.health=d;state.radioConnected=!!d.radio_connected;const rPill=document.getElementById('radio-connected');rPill.textContent=d.radio_connected?('Radio: Connected · '+(d.bot_name||'Radio')):`Radio: Disconnected (${d.reconnect_attempts||0} tries)`;rPill.className='pill '+(d.radio_connected?'ok':'err');const txPill=document.getElementById('mode-display');txPill.textContent=d.observe_only?'OBSERVE-ONLY':'AUTO-REPLY LIVE';txPill.className='pill '+(d.observe_only?'info':'warn');document.getElementById('capture-mode').textContent=d.capture_mode||'—';document.getElementById('channels-count').textContent=d.channels_count!=null?d.channels_count:state.channels.length;document.getElementById('auto-reconnect').checked=!!d.auto_reconnect;document.getElementById('reconnect-attempts').textContent=d.reconnect_attempts||0;const s=d.storage||{};document.getElementById('storage-stats').textContent=`${s.event_count||0} events, ${s.total_bytes||0} B`;updateComposerState()}catch(e){}}
-async function setAutoReconnect(enabled,now){try{const r=await apiFetch('/api/reconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled,now:!!now})});if(r.ok)loadHealth()}catch(e){}}
-async function loadChannels(){try{const r=await apiFetch('/api/channels');if(!r.ok)return;const list=await r.json();state.channels=Array.isArray(list)?list:[];document.getElementById('channels-count').textContent=state.channels.length;renderChannelList();if(!state.settingsDirty)renderSettingsChannels()}catch(e){}}
-async function loadNodes(){try{const r=await apiFetch('/api/nodes');if(!r.ok)return;const list=await r.json();state.nodes=Array.isArray(list)?list:[];const bp={},bn={};state.nodes.forEach(n=>{const score=(n.node_type===2?100:0)+((n.town||n.country)?50:0)+(n.name?10:0);[n.prefix2,n.prefix1].forEach(p=>{if(p&&(!bp[p]||score>bp[p]._s))bp[p]=Object.assign({_s:score},n)});if(n.name){const k=n.name.toLowerCase();if(!bn[k]||score>bn[k]._s)bn[k]=Object.assign({_s:score},n)}});state.nodeByPrefix=bp;state.nodeByName=bn}catch(e){}}
-function fmtPlace(loc,full){if(!loc)return'';const cc=loc.country_code||(loc.country||'');if(loc.town&&cc)return full&&loc.country?`${loc.town}, ${loc.country} (${cc})`:`${loc.town}, ${cc}`;return loc.town||(full&&loc.country?`${loc.country}${loc.country_code?' ('+loc.country_code+')':''}`:(loc.country||loc.country_code||''))}
-function resolveMsgGeo(ev){const e=ev.event||ev;const hops=ev.hops!=null?ev.hops:e.path_len;const rawHashes=ev.path_hashes||e.path_hashes||[];const pathLocs=(ev.path_locations&&ev.path_locations.length)?ev.path_locations:rawHashes.map(h=>{const k=String(h||'').toLowerCase();const n=state.nodeByPrefix[k]||state.nodeByPrefix[k.slice(0,2)];return n?{hash:k,node_name:n.name,town:n.town,country:n.country,country_code:n.country_code}:{hash:k}});let orig=ev.origin_location;if(!orig&&e.sender){const sn=state.nodeByName[e.sender.toLowerCase()];if(sn&&(sn.town||sn.country))orig=sn}if(!orig){orig=pathLocs.find(x=>x.town||x.country)||null}return{hops,rawHashes,orig,pathLocs}}
-function channelMsgCount(ch){return state.events.filter(ev=>{const e=ev.event||ev;if(e.type!=='channel_msg')return false;if(!ch)return true;if(ch.idx>=0&&e.channel_idx!=null&&e.channel_name===ch.name)return true;if(ch.idx>=0&&e.channel_idx===ch.idx&&!e.channel_name)return true;return e.channel_name&&e.channel_name.toLowerCase()===ch.name.toLowerCase()}).length}
-function isAutoReplyChan(name){if(!name)return false;const low=name.toLowerCase();return state.channels.some(c=>c.auto_reply&&c.name&&c.name.toLowerCase()===low)}
-function renderChannelList(){const root=document.getElementById('channel-list');root.textContent='';const makeBtn=(ch,label,subBadge)=>{const btn=document.createElement('button');const active=(!ch&&!state.selectedChannel)||(ch&&state.selectedChannel&&ch.idx===state.selectedChannel.idx&&ch.name===state.selectedChannel.name);btn.className='chan-item'+(active?' active':'');const left=document.createElement('span');left.className='chan-name';if(ch&&ch.idx>=0){const slot=document.createElement('span');slot.className='badge';slot.textContent='['+ch.idx+']';left.appendChild(slot)}const nm=document.createElement('span');nm.textContent=label;left.appendChild(nm);if(subBadge){const ab=document.createElement('span');ab.className='badge auto';ab.textContent=subBadge;left.appendChild(ab)}const cnt=document.createElement('span');cnt.className='badge';cnt.textContent=String(channelMsgCount(ch));btn.appendChild(left);btn.appendChild(cnt);btn.addEventListener('click',()=>{state.selectedChannel=ch;renderChannelList();renderChannelFeed();updateComposerState()});return btn};root.appendChild(makeBtn(null,'All Channels',''));state.channels.forEach(ch=>{root.appendChild(makeBtn(ch,ch.name,ch.auto_reply?'AUTO':''))})}
-function updateComposerState(){const inp=document.getElementById('send-text');const btn=document.getElementById('send-btn');const sel=state.selectedChannel;const title=document.getElementById('selected-chan-title');const meta=document.getElementById('selected-chan-meta');if(!sel){title.textContent='All Channels';meta.textContent='Live + Buffered';inp.disabled=true;btn.disabled=true;inp.placeholder='Select a discovered channel on the left to send...'}else if(sel.idx<0){title.textContent=sel.name;meta.textContent='Slot unknown';inp.disabled=true;btn.disabled=true;inp.placeholder='Waiting for radio connection to resolve slot...'}else{title.textContent=`[${sel.idx}] ${sel.name}`;meta.textContent=sel.auto_reply?'Auto-Reply Enabled':'Monitor Only';inp.disabled=!state.radioConnected;btn.disabled=!state.radioConnected;inp.placeholder=state.radioConnected?`Send message to ${sel.name}...`:'Connect radio to send...'}const len=new TextEncoder().encode(inp.value).length;document.getElementById('send-bytes').textContent=`${len}/${state.maxReplyBytes} B`}
-function renderChannelFeed(){const feed=document.getElementById('channel-feed');const sel=state.selectedChannel;const d=document.getElementById('chat-date').value||'today';const msgs=state.events.filter(ev=>{const e=ev.event||ev;if(e.type!=='channel_msg')return false;if(!sel)return true;if(sel.idx>=0&&e.channel_idx===sel.idx&&(!e.channel_name||e.channel_name.toLowerCase()===sel.name.toLowerCase()))return true;return e.channel_name&&e.channel_name.toLowerCase()===sel.name.toLowerCase()});const chanKey=(sel?(sel.idx+':'+sel.name):'ALL')+'|'+d;const lastEv=msgs.length?msgs[msgs.length-1]:null;const sig=chanKey+'|'+msgs.length+'|'+state.nodes.length+'|'+(lastEv?(lastEv.recorded_at||'')+'|'+((lastEv.event&&lastEv.event.text)||''):'');if(sig===state.lastFeedSig)return;const switched=state.lastFeedChan!==chanKey;const prevTop=feed.scrollTop;const atBottom=feed.scrollHeight<=feed.clientHeight||(feed.scrollHeight-feed.scrollTop-feed.clientHeight)<40;state.lastFeedSig=sig;state.lastFeedChan=chanKey;feed.textContent='';if(msgs.length===0){const empty=document.createElement('div');empty.className='empty';empty.textContent=`No channel messages recorded on ${d} for ${sel?sel.name:'All Channels'}.`;feed.appendChild(empty);return}msgs.forEach(ev=>{const e=ev.event||ev;const card=document.createElement('div');card.className='msg-card'+(ev.decision==='manual_tx'?' out':'');const meta=document.createElement('div');meta.className='msg-meta';const left=document.createElement('span');const snd=document.createElement('span');snd.className='msg-sender';snd.textContent=e.sender||'Unknown';left.appendChild(snd);if(e.channel_name){const ch=document.createElement('span');ch.textContent=' in '+e.channel_name;left.appendChild(ch)}const geo=resolveMsgGeo(ev);const origTxt=fmtPlace(geo.orig,true)||(geo.hops===0?'Direct (local)':'');if(origTxt){left.appendChild(document.createTextNode(' '));const ob=document.createElement('span');ob.className='badge auto';ob.style.marginLeft='.4rem';ob.textContent='From: '+origTxt;left.appendChild(ob)}const ts=document.createElement('span');ts.textContent=ev.recorded_at||e.ts||'';meta.appendChild(left);meta.appendChild(ts);const body=document.createElement('div');body.className='msg-body';body.textContent=e.text||'';const foot=document.createElement('div');foot.className='msg-footer';const hashes=geo.rawHashes.join('>');const snr=ev.snr!=null?ev.snr:e.snr;const rssi=ev.rssi!=null?ev.rssi:e.rssi;const rfParts=[];if(geo.hops!=null)rfParts.push(geo.hops+'h');if(hashes)rfParts.push(hashes);if(snr!=null)rfParts.push('SNR '+Number(snr).toFixed(1)+'dB');if(rssi!=null)rfParts.push('RSSI '+rssi+'dBm');if(rfParts.length){const rf=document.createElement('span');rf.textContent=rfParts.join(' · ');foot.appendChild(rf)}if(geo.pathLocs.length){const trail=geo.pathLocs.map(p=>{const pl=fmtPlace(p,false);return `[${p.hash}] ${pl||(p.node_name||'?')}`}).join(' -> ');const tr=document.createElement('span');tr.textContent='Route: '+trail;foot.appendChild(tr)}const showDec=ev.decision&&!((ev.decision==='ignored'||ev.decision==='ignored_stale')&&!isAutoReplyChan(e.channel_name));if(showDec){const db=document.createElement('span');db.className='badge '+(ev.decision==='replied'?'live':ev.decision==='dry_run'?'dry':ev.decision==='manual_tx'?'tx':'');db.textContent=(ev.suppress_reason&&!(ev.decision==='dry_run'&&ev.suppress_reason==='observe_only'))?(ev.decision+' ('+ev.suppress_reason+')'):ev.decision;foot.appendChild(db)}if(ev.reply_text&&ev.decision==='dry_run'){const rt=document.createElement('span');rt.textContent='↳ '+ev.reply_text;foot.appendChild(rt)}card.appendChild(meta);card.appendChild(body);if(foot.childNodes.length)card.appendChild(foot);feed.appendChild(card);if(ev.decision==='replied'&&ev.reply_text){const out=document.createElement('div');out.className='msg-card out';const om=document.createElement('div');om.className='msg-meta';const ol=document.createElement('span');const os=document.createElement('span');os.className='msg-sender';os.textContent=(state.health&&state.health.bot_name)||'Bot';ol.appendChild(os);ol.appendChild(document.createTextNode(' in '+(e.channel_name||'#ping')+' '));const ob=document.createElement('span');ob.className='badge live';ob.textContent='AUTO-REPLY';ol.appendChild(ob);const ot=document.createElement('span');ot.textContent=ev.recorded_at||e.ts||'';om.appendChild(ol);om.appendChild(ot);const obody=document.createElement('div');obody.className='msg-body';obody.textContent=ev.reply_text;const ofoot=document.createElement('div');ofoot.className='msg-footer';ofoot.textContent='Reply to '+(e.sender||'Unknown');out.appendChild(om);out.appendChild(obody);out.appendChild(ofoot);feed.appendChild(out)}});feed.scrollTop=(switched||atBottom)?feed.scrollHeight:prevTop}
-function syncDatePickers(dates,chosen){['chat-date','event-date'].forEach(id=>{const sel=document.getElementById(id);sel.textContent='';dates.forEach(d=>{const o=document.createElement('option');o.value=d;o.textContent=d;sel.appendChild(o)});if(chosen)sel.value=chosen})}
-async function loadDates(){try{const r=await apiFetch('/api/dates');if(!r.ok)return;const dates=await r.json();state.dates=Array.isArray(dates)?dates:[];const prev=document.getElementById('event-date').value||document.getElementById('chat-date').value;const chosen=(prev&&state.dates.includes(prev))?prev:(state.dates.length?state.dates[0]:'');syncDatePickers(state.dates,chosen);if(chosen)await loadEvents(chosen)}catch(e){}}
-function formatDetails(evType,e){if(evType==='channel_msg')return e.text||'';if(evType==='status')return'status: '+(e.status||'unknown');if(evType==='self_info')return'Connected as '+(e.bot_name||'unknown')+(e.bot_pubkey?' ('+e.bot_pubkey.slice(0,12)+'...)':'');if(evType==='rx_log_data'){if(e.packet_hash)return'RX '+e.packet_hash;if(e.packet_hex)return'RX '+Math.floor(e.packet_hex.length/2)+'B '+e.packet_hex.slice(0,24);return'raw RX packet'}return e.text||e.status||e.bot_name||''}
-async function loadEvents(date){try{const r=await apiFetch('/api/events/'+date+'.jsonl');if(!r.ok)return;const text=await r.text();const parsed=[];text.split('\n').filter(l=>l.trim()).forEach(line=>{try{parsed.push(JSON.parse(line))}catch(err){}});state.events=parsed;renderChannelList();renderChannelFeed();const tbody=document.getElementById('event-body');tbody.textContent='';const types=new Set(),channels=new Set(),decisions=new Set();parsed.slice().reverse().forEach(ev=>{const tr=document.createElement('tr');const e=ev.event||ev;const evType=e.type||'';const isRF=evType==='channel_msg'||evType==='rx_log_data'||evType==='advert';const geo=isRF?resolveMsgGeo(ev):null;const hops=isRF?(ev.hops!=null?ev.hops:e.path_len):'';const rawHashTxt=isRF?((ev.path_hashes||e.path_hashes||[]).join('>')):'';const locSuffix=geo&&geo.pathLocs.length?(' ('+geo.pathLocs.map(p=>fmtPlace(p,false)||'?').join('>')+')'):'';const hashes=rawHashTxt+locSuffix;const snrVal=isRF?(ev.snr!=null?ev.snr:e.snr):null;const rssiVal=isRF?(ev.rssi!=null?ev.rssi:e.rssi):null;const cells=[ev.recorded_at||e.ts||e.timestamp,evType,e.channel_name,e.sender,formatDetails(evType,e),hops!=null?hops:'',hashes,snrVal!=null?Number(snrVal).toFixed(1):'',rssiVal!=null?rssiVal:'',ev.decision,ev.reply_text,ev.suppress_reason];cells.forEach(c=>{const td=document.createElement('td');td.textContent=c==null?'':String(c);tr.appendChild(td)});tbody.appendChild(tr);if(evType)types.add(evType);if(e.channel_name)channels.add(e.channel_name);if(ev.decision)decisions.add(ev.decision)});populateFilter('filter-type',types);populateFilter('filter-channel',channels);populateFilter('filter-decision',decisions);applyFilters()}catch(e){}}
-function populateFilter(id,set){const sel=document.getElementById(id);const prev=sel.value;sel.textContent='';const allOpt=document.createElement('option');allOpt.value='';allOpt.textContent='All';sel.appendChild(allOpt);[...set].sort().forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o)});if(prev&&set.has(prev))sel.value=prev}
-function applyFilters(){const ty=document.getElementById('filter-type').value;const ch=document.getElementById('filter-channel').value;const dec=document.getElementById('filter-decision').value;const q=document.getElementById('filter-search').value.toLowerCase();document.getElementById('event-body').querySelectorAll('tr').forEach(tr=>{const cells=tr.querySelectorAll('td');let show=true;if(ty&&cells[1].textContent!==ty)show=false;if(ch&&cells[2].textContent!==ch)show=false;if(dec&&cells[9].textContent!==dec)show=false;if(q&&!cells[3].textContent.toLowerCase().includes(q)&&!cells[4].textContent.toLowerCase().includes(q))show=false;tr.style.display=show?'':'none'})}
-function renderSettingsChannels(allowedList){const wrap=document.getElementById('settings-chan-checks');const currentChecked=new Set(allowedList||[...wrap.querySelectorAll('input[type=checkbox]:checked')].map(i=>i.value));wrap.textContent='';const knownNames=new Set();state.channels.forEach(ch=>{if(!ch.name)return;knownNames.add(ch.name.toLowerCase());const lbl=document.createElement('label');lbl.className='chan-check';const cb=document.createElement('input');cb.type='checkbox';cb.value=ch.name;cb.checked=currentChecked.has(ch.name)||[...currentChecked].some(a=>a.toLowerCase()===ch.name.toLowerCase());cb.addEventListener('change',()=>{state.settingsDirty=true});lbl.appendChild(cb);lbl.appendChild(document.createTextNode((ch.idx>=0?`[${ch.idx}] `:'')+ch.name));wrap.appendChild(lbl)});if(allowedList){const extras=allowedList.filter(a=>!knownNames.has(a.toLowerCase()));document.getElementById('cfg-custom-channels').value=extras.join(', ')}}
-const DEFAULT_REPLY_TEMPLATE='Pong @{sender} | {hops}h {path} | SNR {snr}dB RSSI {rssi}';
-function updateReplyPreview(){const maxBytes=Number(document.getElementById('cfg-max-reply-bytes').value)||135;const maxSender=Number(document.getElementById('cfg-max-sender-len').value)||14;const sender='MeshOperatorExample'.slice(0,Math.max(1,maxSender));const rawTpl=document.getElementById('cfg-reply-template').value||DEFAULT_REPLY_TEMPLATE;let sample=rawTpl.replace(/\{sender\}/g,sender).replace(/\{origin\}/g,'Budapest, HU').replace(/\{hops\}/g,'2').replace(/\{path\}/g,'ab12>cd34').replace(/\{snr\}/g,'6.5').replace(/\{rssi\}/g,'-88').replace(/\{channel\}/g,'#ping').replace(/\{bot\}/g,(state.health&&state.health.bot_name)||'NHPing').replace(/\{text\}/g,'ping').replace(/[^\x20-\x7e]/g,'').replace(/\s+/g,' ').trim();if(sample.length>maxBytes)sample=sample.slice(0,maxBytes).trim();document.getElementById('reply-preview').textContent=sample;document.getElementById('reply-preview-bytes').textContent=`${sample.length}/${maxBytes} B`}
-async function loadSettings(){try{const r=await apiFetch('/api/settings');if(!r.ok)return;const d=await r.json();state.maxReplyBytes=d.max_reply_bytes||135;document.getElementById('mode-observe').checked=!!d.observe_only;document.getElementById('mode-live').checked=!d.observe_only;renderSettingsChannels(d.allowed_channels||[]);document.getElementById('cfg-triggers').value=(d.triggers||[]).join(', ');document.getElementById('cfg-reply-template').value=d.reply_template||DEFAULT_REPLY_TEMPLATE;document.getElementById('cfg-max-trigger-len').value=d.max_trigger_len??32;document.getElementById('cfg-max-reply-bytes').value=d.max_reply_bytes??135;document.getElementById('cfg-max-sender-len').value=d.max_sender_len??14;document.getElementById('cfg-max-hops').value=d.max_response_hops??6;document.getElementById('cfg-jitter-min').value=d.jitter_min_ms??1500;document.getElementById('cfg-jitter-max').value=d.jitter_max_ms??3500;document.getElementById('cfg-dedup-sec').value=d.dedup_window_sec??15;document.getElementById('cfg-cooldown-sec').value=d.sender_cooldown_sec??60;document.getElementById('cfg-spacing-sec').value=d.channel_spacing_sec??15;document.getElementById('cfg-max-tx-10m').value=d.max_tx_per_10min??6;document.getElementById('cfg-max-tx-1h').value=d.max_tx_per_hour??20;document.getElementById('cfg-capture-mode').value=d.capture_mode||'all';document.getElementById('cfg-log-rx').checked=!!d.log_rx_raw;document.getElementById('cfg-log-adverts').checked=!!d.log_adverts;document.getElementById('cfg-log-other').checked=!!d.log_other_channels;document.getElementById('cfg-auto-reconnect').checked=!!d.auto_reconnect;state.settingsDirty=false;updateReplyPreview();updateComposerState()}catch(e){}}
-async function saveSettings(){const fb=document.getElementById('settings-feedback');fb.textContent='Saving...';fb.className='msg-status';const checked=[...document.querySelectorAll('#settings-chan-checks input[type=checkbox]:checked')].map(i=>i.value);const custom=document.getElementById('cfg-custom-channels').value.split(',').map(s=>s.trim()).filter(Boolean);const allowed=[...new Set([...checked,...custom])];const triggers=document.getElementById('cfg-triggers').value.split(',').map(s=>s.trim()).filter(Boolean);const payload={observe_only:document.getElementById('mode-observe').checked,allowed_channels:allowed,triggers:triggers,reply_template:document.getElementById('cfg-reply-template').value,max_trigger_len:Number(document.getElementById('cfg-max-trigger-len').value),max_reply_bytes:Number(document.getElementById('cfg-max-reply-bytes').value),max_sender_len:Number(document.getElementById('cfg-max-sender-len').value),max_response_hops:Number(document.getElementById('cfg-max-hops').value),jitter_min_ms:Number(document.getElementById('cfg-jitter-min').value),jitter_max_ms:Number(document.getElementById('cfg-jitter-max').value),dedup_window_sec:Number(document.getElementById('cfg-dedup-sec').value),sender_cooldown_sec:Number(document.getElementById('cfg-cooldown-sec').value),channel_spacing_sec:Number(document.getElementById('cfg-spacing-sec').value),max_tx_per_10min:Number(document.getElementById('cfg-max-tx-10m').value),max_tx_per_hour:Number(document.getElementById('cfg-max-tx-1h').value),capture_mode:document.getElementById('cfg-capture-mode').value,log_rx_raw:document.getElementById('cfg-log-rx').checked,log_adverts:document.getElementById('cfg-log-adverts').checked,log_other_channels:document.getElementById('cfg-log-other').checked,auto_reconnect:document.getElementById('cfg-auto-reconnect').checked};try{const r=await apiFetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok){fb.textContent='Error: '+(d.error||r.status);fb.className='msg-status err';return}state.settingsDirty=false;state.maxReplyBytes=d.max_reply_bytes||135;fb.textContent=d.config_persisted?'Saved to config.json & applied live.':'Applied live.';fb.className='msg-status ok';await loadHealth();await loadChannels();await loadSettings()}catch(e){fb.textContent='Save failed.';fb.className='msg-status err'}}
-async function sendMessage(){const sel=state.selectedChannel;if(!sel||sel.idx<0)return;const inp=document.getElementById('send-text');const fb=document.getElementById('send-feedback');const text=inp.value.trim();if(!text)return;fb.textContent='Sending...';fb.className='msg-status';try{const r=await apiFetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel_idx:sel.idx,text})});const d=await r.json();if(!r.ok){fb.textContent='Error: '+(d.error||r.status);fb.className='msg-status err';return}inp.value='';updateComposerState();fb.textContent=`Sent to ${sel.name}.`;fb.className='msg-status ok';await loadDates()}catch(e){fb.textContent='Send failed.';fb.className='msg-status err'}}
-async function loadSummary(){try{const r=await apiFetch('/api/summaries/latest.json');if(!r.ok){document.getElementById('summary-content').textContent='No summary available.';return}const d=await r.json();document.getElementById('summary-content').textContent=JSON.stringify(d,null,2)}catch(e){document.getElementById('summary-content').textContent='Failed to load summary.'}}
-function toggleRefresh(){if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}if(document.getElementById('auto-refresh').checked){refreshTimer=setInterval(()=>{loadHealth();loadChannels();loadNodes();loadDates();loadSummary()},5000)}}
-function loadAll(){loadHealth();loadChannels();loadNodes().then(()=>{loadDates()});loadSummary()}
-document.querySelectorAll('.tab-btn').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));
-document.getElementById('auto-reconnect').addEventListener('change',e=>{setAutoReconnect(e.target.checked,e.target.checked)});
-document.getElementById('reconnect-now').addEventListener('click',()=>{setAutoReconnect(true,true)});
-document.getElementById('auto-refresh').addEventListener('change',toggleRefresh);
-['chat-date','event-date'].forEach(id=>document.getElementById(id).addEventListener('change',e=>{if(e.target.value){syncDatePickers(state.dates,e.target.value);loadEvents(e.target.value)}}));
-document.getElementById('filter-type').addEventListener('change',applyFilters);
-document.getElementById('filter-channel').addEventListener('change',applyFilters);
-document.getElementById('filter-decision').addEventListener('change',applyFilters);
-document.getElementById('send-text').addEventListener('input',updateComposerState);
-document.getElementById('send-text').addEventListener('keydown',e=>{if(e.key==='Enter')sendMessage()});
-document.getElementById('send-btn').addEventListener('click',sendMessage);
-document.getElementById('save-settings-btn').addEventListener('click',saveSettings);
-document.getElementById('reload-settings-btn').addEventListener('click',()=>{state.settingsDirty=false;loadSettings()});
-document.querySelectorAll('#tab-settings input,#tab-settings select').forEach(el=>el.addEventListener('input',()=>{state.settingsDirty=true;updateReplyPreview()}));
-document.querySelectorAll('.tpl-ins').forEach(b=>b.addEventListener('click',()=>{const inp=document.getElementById('cfg-reply-template');const s=inp.selectionStart??inp.value.length;const e=inp.selectionEnd??inp.value.length;inp.value=inp.value.slice(0,s)+b.dataset.tok+inp.value.slice(e);inp.focus();state.settingsDirty=true;updateReplyPreview()}));
-document.getElementById('tpl-reset-btn').addEventListener('click',()=>{document.getElementById('cfg-reply-template').value=DEFAULT_REPLY_TEMPLATE;state.settingsDirty=true;updateReplyPreview()});
-loadAll();
-loadSettings();
-toggleRefresh();
-</script>
+  <section id="tab-activity" class="tab-panel">
+    <div class="panel activity-panel">
+      <div class="filters">
+        <label>Date <select id="event-date"></select></label>
+        <label>Type <select id="filter-type"><option value="">All</option></select></label>
+        <label>Channel <select id="filter-channel"><option value="">All</option></select></label>
+        <label>Decision <select id="filter-decision"><option value="">All</option></select></label>
+        <input type="text" id="filter-search" placeholder="Search text/sender">
+        <button type="button" id="apply-filters-btn" class="btn-ghost">Apply</button>
+      </div>
+      <div class="table-wrap"><table id="event-table"><thead><tr><th>Time</th><th>Type</th><th>Channel</th><th>Sender</th><th>Text / Details</th><th>Hops</th><th>Path Hashes</th><th>SNR dB</th><th>RSSI dBm</th><th>Decision</th><th>Reply Text</th><th>Suppress Reason</th></tr></thead><tbody id="event-body"></tbody></table></div>
+    </div>
+    <div id="summary" class="panel summary-panel">
+      <div class="summary-head">
+        <h2>Daily Summary</h2>
+        <a class="btn-ghost download-link" href="/api/bundle/latest.tar.gz" download>Download Bundle (.tar.gz)</a>
+      </div>
+      <pre id="summary-content">No summary loaded.</pre>
+    </div>
+  </section>
+</main>
+
+<script src="/app.js"></script>
 </body>
 </html>

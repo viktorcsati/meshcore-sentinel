@@ -34,9 +34,11 @@ func (s *Server) setupRoutes() *http.ServeMux {
 	protected("/api/send", s.handleSend)
 	protected("/api/nodes", s.handleNodes)
 
-	// Dashboard — serves embedded static assets at GET /.
+	// Dashboard — serves embedded static assets at GET / and root asset paths.
 	// Registered after API routes so /api/* takes priority in ServeMux.
 	mux.Handle("GET /{$}", dashboardHandler())
+	mux.Handle("GET /app.css", dashboardHandler())
+	mux.Handle("GET /app.js", dashboardHandler())
 	return mux
 }
 
