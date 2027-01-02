@@ -48,6 +48,7 @@
       "id": "solar-repeater-example",
       "name": "Example Solar Repeater",
       "pubkey": "0000000000000000000000000000000000000000000000000000000000000000",
+      "auth_mode": "acl",
       "password": "",
       "password_env": "",
       "enabled": false,

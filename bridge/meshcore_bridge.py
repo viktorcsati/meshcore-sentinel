@@ -203,11 +203,16 @@ def parse_outbound_command(line: str) -> Optional[Dict[str, Any]]:
         pubkey = str(data.get("pubkey", "")).strip().lower()
         if not pubkey:
             return None
+        password = str(data.get("password", ""))
+        auth_mode = str(data.get("auth_mode", "") or "").strip().lower()
+        if auth_mode not in ("acl", "password"):
+            auth_mode = "password" if password else "acl"
         return {
             "cmd": "poll_repeater",
             "repeater_id": str(data.get("repeater_id", "")).strip(),
             "pubkey": pubkey,
-            "password": str(data.get("password", "")),
+            "auth_mode": auth_mode,
+            "password": "" if auth_mode == "acl" else password,
             "path_mode": str(data.get("path_mode", "direct") or "direct").strip().lower(),
             "path": str(data.get("path", "") or "").strip().lower(),
             "request_id": str(data.get("request_id", "")).strip(),

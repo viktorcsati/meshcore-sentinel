@@ -110,6 +110,7 @@ type OutboundCommand struct {
 	Text       string `json:"text,omitempty"`
 	RepeaterID string `json:"repeater_id,omitempty"`
 	PubKey     string `json:"pubkey,omitempty"`
+	AuthMode   string `json:"auth_mode,omitempty"`
 	Password   string `json:"password,omitempty"`
 	PathMode   string `json:"path_mode,omitempty"`
 	Path       string `json:"path,omitempty"`

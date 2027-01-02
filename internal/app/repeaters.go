@@ -120,11 +120,16 @@ func (r *Runner) dispatchRepeaterPoll(ctx context.Context, rc config.RepeaterCon
 	r.repeaterLastPoll[rc.ID] = now
 	r.mu.Unlock()
 
+	pwd := resolveRepeaterPassword(rc)
+	if strings.EqualFold(strings.TrimSpace(rc.AuthMode), "acl") {
+		pwd = ""
+	}
 	cmd := protocol.OutboundCommand{
 		Cmd:        protocol.CmdPollRepeater,
 		RepeaterID: rc.ID,
 		PubKey:     rc.PubKey,
-		Password:   resolveRepeaterPassword(rc),
+		AuthMode:   rc.AuthMode,
+		Password:   pwd,
 		PathMode:   rc.PathMode,
 		Path:       rc.Path,
 		RequestID:  fmt.Sprintf("%s-%d", rc.ID, now.UnixNano()),
@@ -232,6 +237,7 @@ func (r *Runner) RepeatersOverview() []repeater.Overview {
 			ID:              rc.ID,
 			Name:            rc.Name,
 			PubKey:          rc.PubKey,
+			AuthMode:        rc.AuthMode,
 			HasPassword:     strings.TrimSpace(rc.Password) != "" || strings.TrimSpace(rc.PasswordEnv) != "",
 			Enabled:         rc.Enabled,
 			PollIntervalSec: rc.PollIntervalSec,
@@ -286,6 +292,7 @@ func (r *Runner) RepeaterHistory(id string, hours int) (repeater.Overview, []rep
 		ID:              rc.ID,
 		Name:            rc.Name,
 		PubKey:          rc.PubKey,
+		AuthMode:        rc.AuthMode,
 		HasPassword:     strings.TrimSpace(rc.Password) != "" || strings.TrimSpace(rc.PasswordEnv) != "",
 		Enabled:         rc.Enabled,
 		PollIntervalSec: rc.PollIntervalSec,
@@ -329,14 +336,20 @@ func (r *Runner) UpsertRepeater(rc config.RepeaterConfig) (repeater.Overview, er
 	candidate := cloneConfig(r.cfg)
 	idx := -1
 	rc.ID = strings.TrimSpace(rc.ID)
+	rc.AuthMode = strings.ToLower(strings.TrimSpace(rc.AuthMode))
 	for i := range candidate.Repeaters {
 		if candidate.Repeaters[i].ID == rc.ID {
 			idx = i
-			if strings.TrimSpace(rc.Password) == "" {
-				rc.Password = candidate.Repeaters[i].Password
-			}
-			if strings.TrimSpace(rc.PasswordEnv) == "" {
-				rc.PasswordEnv = candidate.Repeaters[i].PasswordEnv
+			if rc.AuthMode == "acl" {
+				rc.Password = ""
+				rc.PasswordEnv = ""
+			} else {
+				if strings.TrimSpace(rc.Password) == "" {
+					rc.Password = candidate.Repeaters[i].Password
+				}
+				if strings.TrimSpace(rc.PasswordEnv) == "" {
+					rc.PasswordEnv = candidate.Repeaters[i].PasswordEnv
+				}
 			}
 			break
 		}

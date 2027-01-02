@@ -153,6 +153,11 @@ async def poll_repeater_async(
     repeater_id = str(cmd.get("repeater_id", "")).strip()
     pubkey = str(cmd.get("pubkey", "")).strip().lower()
     password = str(cmd.get("password", ""))
+    auth_mode = str(cmd.get("auth_mode", "") or "").strip().lower()
+    if auth_mode not in ("acl", "password"):
+        auth_mode = "password" if password else "acl"
+    if auth_mode == "acl":
+        password = ""
     path_mode = str(cmd.get("path_mode", "direct") or "direct").strip().lower()
     raw_path = str(cmd.get("path", "") or "").strip()
     request_id = str(cmd.get("request_id", ""))
@@ -179,7 +184,7 @@ async def poll_repeater_async(
             out_path_len = contact.get("out_path_len") if is_contact else None
             out_path = str(contact.get("out_path") or "") if is_contact else ""
             log_fn(
-                f"polling repeater {repeater_id} (contact_found={is_contact} path_mode={path_mode} out_path_len={out_path_len} out_path={out_path})"
+                f"polling repeater {repeater_id} (contact_found={is_contact} auth_mode={auth_mode} path_mode={path_mode} out_path_len={out_path_len} out_path={out_path})"
             )
 
             cmds = getattr(mc, "commands", None)
@@ -191,21 +196,31 @@ async def poll_repeater_async(
             if route_path:
                 event["route_path"] = route_path
 
-            if password and pubkey not in logged_in_keys:
-                login_res = await _maybe_await(cmds.send_login_sync(contact, password, timeout=15), timeout=18.0)
-                if login_res is None:
-                    logged_in_keys.discard(pubkey)
-                    raise RuntimeError("repeater login failed or timed out")
-                logged_in_keys.add(pubkey)
-
-            status = await _maybe_await(cmds.req_status_sync(contact, timeout=15), timeout=18.0)
-            if status is None and password:
-                # Cached session may have expired on repeater; re-authenticate once and retry.
+            status = None
+            if auth_mode == "acl":
                 logged_in_keys.discard(pubkey)
-                login_res = await _maybe_await(cmds.send_login_sync(contact, password, timeout=15), timeout=18.0)
-                if login_res is not None:
+                status = await _maybe_await(cmds.req_status_sync(contact, timeout=15), timeout=18.0)
+                if status is None:
+                    log_fn(f"repeater {repeater_id}: direct ACL status timed out; trying empty-password ACL login once")
+                    login_res = await _maybe_await(cmds.send_login_sync(contact, "", timeout=15), timeout=18.0)
+                    if login_res is not None:
+                        status = await _maybe_await(cmds.req_status_sync(contact, timeout=15), timeout=18.0)
+            else:
+                if password and pubkey not in logged_in_keys:
+                    login_res = await _maybe_await(cmds.send_login_sync(contact, password, timeout=15), timeout=18.0)
+                    if login_res is None:
+                        logged_in_keys.discard(pubkey)
+                        raise RuntimeError("repeater login failed or timed out")
                     logged_in_keys.add(pubkey)
-                    status = await _maybe_await(cmds.req_status_sync(contact, timeout=15), timeout=18.0)
+
+                status = await _maybe_await(cmds.req_status_sync(contact, timeout=15), timeout=18.0)
+                if status is None and password:
+                    # Cached session may have expired on repeater; re-authenticate once and retry.
+                    logged_in_keys.discard(pubkey)
+                    login_res = await _maybe_await(cmds.send_login_sync(contact, password, timeout=15), timeout=18.0)
+                    if login_res is not None:
+                        logged_in_keys.add(pubkey)
+                        status = await _maybe_await(cmds.req_status_sync(contact, timeout=15), timeout=18.0)
 
             lpp: Any = None
             req_telem = getattr(cmds, "req_telemetry_sync", None)

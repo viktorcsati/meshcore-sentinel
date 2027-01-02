@@ -62,6 +62,16 @@
     pathEl.disabled = !isCustom;
   }
 
+  function syncAuthFieldVisibility() {
+    const authEl = el('rep-cfg-auth-mode');
+    const rowEl = el('rep-cfg-password-row');
+    const pwdEl = el('rep-cfg-password');
+    if (!authEl || !rowEl || !pwdEl) return;
+    const isPwd = authEl.value === 'password';
+    rowEl.classList.toggle('hidden', !isPwd);
+    pwdEl.disabled = !isPwd;
+  }
+
   function setFeedback(msg, kind) {
     const fb = el('rep-feedback');
     if (!fb) return;
@@ -335,6 +345,7 @@
       el('rep-cfg-id').disabled = false;
       el('rep-cfg-name').value = '';
       el('rep-cfg-pubkey').value = '';
+      el('rep-cfg-auth-mode').value = 'acl';
       el('rep-cfg-password').value = '';
       el('rep-cfg-enabled').checked = true;
       el('rep-cfg-interval').value = 3600;
@@ -344,6 +355,7 @@
       el('rep-cfg-empty').value = 3300;
       el('rep-cfg-full').value = 4190;
       el('rep-cfg-ret').value = 365;
+      syncAuthFieldVisibility();
       syncPathFieldVisibility();
       return;
     }
@@ -352,6 +364,7 @@
     el('rep-cfg-id').disabled = true;
     el('rep-cfg-name').value = ov.name || '';
     el('rep-cfg-pubkey').value = ov.pubkey || '';
+    el('rep-cfg-auth-mode').value = ov.auth_mode || (ov.has_password ? 'password' : 'acl');
     el('rep-cfg-password').value = '';
     el('rep-cfg-password').placeholder = ov.has_password ? 'Stored securely (leave blank to keep)' : 'Enter repeater admin password';
     el('rep-cfg-enabled').checked = !!ov.enabled;
@@ -362,6 +375,7 @@
     el('rep-cfg-empty').value = ov.empty_mv || 3300;
     el('rep-cfg-full').value = ov.full_mv || 4190;
     el('rep-cfg-ret').value = ov.retention_days || 365;
+    syncAuthFieldVisibility();
     syncPathFieldVisibility();
   }
 
@@ -445,16 +459,19 @@
   el('rep-settings-toggle').addEventListener('click', () => toggleSettings(!repState.settingsOpen || repState.isNew, false));
   el('rep-new-btn').addEventListener('click', () => toggleSettings(true, true));
   el('rep-cancel-btn').addEventListener('click', () => toggleSettings(false, false));
+  el('rep-cfg-auth-mode').addEventListener('change', syncAuthFieldVisibility);
   el('rep-cfg-path-mode').addEventListener('change', syncPathFieldVisibility);
 
   el('rep-save-btn').addEventListener('click', async () => {
     const fb = el('rep-cfg-feedback');
+    const authMode = el('rep-cfg-auth-mode').value || 'acl';
     const pathMode = el('rep-cfg-path-mode').value || 'direct';
     const payload = {
       id: el('rep-cfg-id').value.trim(),
       name: el('rep-cfg-name').value.trim(),
       pubkey: el('rep-cfg-pubkey').value.trim(),
-      password: el('rep-cfg-password').value,
+      auth_mode: authMode,
+      password: authMode === 'password' ? el('rep-cfg-password').value : '',
       enabled: el('rep-cfg-enabled').checked,
       poll_interval_sec: parseInt(el('rep-cfg-interval').value || '3600', 10),
       path_mode: pathMode,

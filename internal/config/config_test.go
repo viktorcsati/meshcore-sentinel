@@ -96,6 +96,23 @@ func TestRepeaterConfigValidationAndSecretPermissions(t *testing.T) {
 	if rc.PathMode != "direct" || rc.Path != "" {
 		t.Fatalf("expected default path_mode=direct and empty path, got mode=%q path=%q", rc.PathMode, rc.Path)
 	}
+	if rc.AuthMode != "password" {
+		t.Fatalf("expected inferred auth_mode=password when secret provided, got %q", rc.AuthMode)
+	}
+
+	// Default keyless repeater uses auth_mode=acl, and switching to acl clears stored secrets.
+	aclCfg := Default()
+	aclCfg.Repeaters = []RepeaterConfig{
+		{ID: "r-acl-default", PubKey: "11447e5798dd"},
+		{ID: "r-acl-clear", PubKey: "11447e5798dd", AuthMode: "acl", Password: "old-password", PasswordEnv: "OLD_ENV"},
+	}
+	aclCfg.ApplyRepeaterDefaults()
+	if err := aclCfg.Validate(); err != nil {
+		t.Fatalf("expected valid acl repeaters: %v", err)
+	}
+	if aclCfg.Repeaters[0].AuthMode != "acl" || aclCfg.Repeaters[1].Password != "" || aclCfg.Repeaters[1].PasswordEnv != "" {
+		t.Fatalf("unexpected acl defaults/clearing: %+v", aclCfg.Repeaters)
+	}
 
 	// Custom hop widths (1B, 2B, 3B) normalize cleanly.
 	customCfg := Default()

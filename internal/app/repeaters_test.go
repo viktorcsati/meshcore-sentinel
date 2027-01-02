@@ -121,4 +121,29 @@ func TestRunnerRepeaterPollAndTelemetryIngestion(t *testing.T) {
 	if len(mockTr.Sent()) != 1 {
 		t.Fatalf("expected dryRun to block pollDueRepeaters, got %d cmds", len(mockTr.Sent()))
 	}
+
+	// Switching auth_mode to "acl" clears old stored password and dispatches keyless polls.
+	runner.SetDryRun(false)
+	aclUpdated, err := runner.UpsertRepeater(config.RepeaterConfig{
+		ID:              "hu-bu-xiv-furedi",
+		Name:            "Furedi Roof",
+		PubKey:          cfg.Repeaters[0].PubKey,
+		AuthMode:        "acl",
+		Enabled:         true,
+		PollIntervalSec: 1800,
+		PathMode:        "direct",
+		CapacityMAh:     3200,
+		EmptyMV:         3300,
+		FullMV:          4190,
+		RetentionDays:   365,
+	})
+	if err != nil || aclUpdated.AuthMode != "acl" || aclUpdated.HasPassword {
+		t.Fatalf("expected acl mode to clear password, got %+v err=%v", aclUpdated, err)
+	}
+	now = now.Add(2 * time.Hour)
+	runner.pollDueRepeaters(context.Background())
+	cmdsAfter := mockTr.Sent()
+	if len(cmdsAfter) != 2 || cmdsAfter[1].AuthMode != "acl" || cmdsAfter[1].Password != "" {
+		t.Fatalf("expected keyless acl poll command, got %+v", cmdsAfter)
+	}
 }

@@ -527,5 +527,62 @@ class TestDiscoverChannels(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_repeater_acl_auth_mode_skips_password_and_falls_back_to_empty_login(self):
+        import repeater_poller as poller
+
+        class ACLMC:
+            def __init__(self, need_empty_login=False):
+                self.need_empty_login = need_empty_login
+                self.login_pwds = []
+                self.status_calls = 0
+                self.commands = self
+
+            def get_contact_by_key_prefix(self, prefix):
+                return {"public_key": "11447e5798dd9778", "out_path_len": 0, "out_path": ""}
+
+            async def send_login_sync(self, contact, pwd, timeout=15):
+                self.login_pwds.append(pwd)
+                return {"permissions": 3}
+
+            async def req_status_sync(self, contact, timeout=15):
+                self.status_calls += 1
+                if self.need_empty_login and self.status_calls == 1:
+                    return None
+                return {"bat": 3850, "uptime": 900}
+
+            async def req_telemetry_sync(self, contact, timeout=15):
+                return [{"channel": 1, "type": "temperature", "value": 6.2}]
+
+        async def run_test():
+            cmd_acl = bridge.parse_outbound_command(json.dumps({
+                "cmd": "poll_repeater",
+                "repeater_id": "furedi",
+                "pubkey": "11447E5798DD9778",
+                "auth_mode": "acl",
+                "password": "stale-password-ignored",
+            }))
+            self.assertEqual(cmd_acl["auth_mode"], "acl")
+            self.assertEqual(cmd_acl["password"], "")
+
+            # Direct ACL works without sending any login packet.
+            mc1 = ACLMC(need_empty_login=False)
+            em1 = []
+            await poller.poll_repeater_async(mc1, cmd_acl, {"11447e5798dd9778"}, asyncio.Lock(), em1.append, lambda _: None)
+            self.assertEqual(mc1.login_pwds, [])
+            self.assertEqual(mc1.status_calls, 1)
+            self.assertTrue(em1[0]["ok"])
+            self.assertEqual(em1[0]["battery_mv"], 3850)
+
+            # When first status returns None, falls back once to empty-password ACL login ("").
+            mc2 = ACLMC(need_empty_login=True)
+            em2 = []
+            await poller.poll_repeater_async(mc2, cmd_acl, set(), asyncio.Lock(), em2.append, lambda _: None)
+            self.assertEqual(mc2.login_pwds, [""])
+            self.assertEqual(mc2.status_calls, 2)
+            self.assertTrue(em2[0]["ok"])
+            self.assertEqual(em2[0]["temp_c"], 6.2)
+
+        asyncio.run(run_test())
+
 if __name__ == "__main__":
     unittest.main()

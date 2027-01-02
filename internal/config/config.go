@@ -30,6 +30,7 @@ type RepeaterConfig struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
 	PubKey          string `json:"pubkey"`
+	AuthMode        string `json:"auth_mode,omitempty"`
 	Password        string `json:"password,omitempty"`
 	PasswordEnv     string `json:"password_env,omitempty"`
 	Enabled         bool   `json:"enabled"`
@@ -164,6 +165,18 @@ func (c *Config) ApplyRepeaterDefaults() {
 		}
 		if rc.RetentionDays == 0 {
 			rc.RetentionDays = 365
+		}
+		rc.AuthMode = strings.ToLower(strings.TrimSpace(rc.AuthMode))
+		if rc.AuthMode == "" {
+			if strings.TrimSpace(rc.Password) != "" || strings.TrimSpace(rc.PasswordEnv) != "" {
+				rc.AuthMode = "password"
+			} else {
+				rc.AuthMode = "acl"
+			}
+		}
+		if rc.AuthMode == "acl" {
+			rc.Password = ""
+			rc.PasswordEnv = ""
 		}
 		rc.PathMode = strings.ToLower(strings.TrimSpace(rc.PathMode))
 		if rc.PathMode == "" {
@@ -330,6 +343,9 @@ func (c Config) Validate() error {
 		}
 		if rc.CapacityMAh < 0 || rc.RetentionDays <= 0 {
 			return fmt.Errorf("repeaters[%d] capacity_mah must be >=0 and retention_days >0", i)
+		}
+		if rc.AuthMode != "acl" && rc.AuthMode != "password" {
+			return fmt.Errorf("repeaters[%d].auth_mode %q invalid (want acl or password)", i, rc.AuthMode)
 		}
 		switch rc.PathMode {
 		case "direct", "flood", "radio":

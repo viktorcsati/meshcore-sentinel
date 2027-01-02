@@ -59,6 +59,7 @@ type Overview struct {
 	ID              string   `json:"id"`
 	Name            string   `json:"name"`
 	PubKey          string   `json:"pubkey"`
+	AuthMode        string   `json:"auth_mode,omitempty"`
 	HasPassword     bool     `json:"has_password"`
 	Enabled         bool     `json:"enabled"`
 	PollIntervalSec int      `json:"poll_interval_sec"`

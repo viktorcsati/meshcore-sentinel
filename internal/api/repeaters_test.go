@@ -43,7 +43,7 @@ func (s *stubRepeaterProvider) PollRepeater(id string) error {
 func (s *stubRepeaterProvider) UpsertRepeater(rc config.RepeaterConfig) (repeater.Overview, error) {
 	cp := rc
 	s.upserted = &cp
-	return repeater.Overview{ID: rc.ID, Name: rc.Name, PubKey: rc.PubKey, PathMode: rc.PathMode, Path: rc.Path, HasPassword: rc.Password != "", Enabled: rc.Enabled}, nil
+	return repeater.Overview{ID: rc.ID, Name: rc.Name, PubKey: rc.PubKey, AuthMode: rc.AuthMode, PathMode: rc.PathMode, Path: rc.Path, HasPassword: rc.Password != "", Enabled: rc.Enabled}, nil
 }
 func (s *stubRepeaterProvider) DeleteRepeater(id string) error {
 	s.deletedID = id
@@ -124,7 +124,7 @@ func TestRepeaterEndpointsAndStaticAsset(t *testing.T) {
 	}
 	recIndex := httptest.NewRecorder()
 	mux.ServeHTTP(recIndex, httptest.NewRequest(http.MethodGet, "/", nil))
-	if recIndex.Code != http.StatusOK || !strings.Contains(recIndex.Body.String(), `data-tab="repeaters"`) || !strings.Contains(recIndex.Body.String(), `id="rep-cfg-path-mode"`) {
-		t.Fatalf("expected Repeaters tab and path selector in index.html, got %d", recIndex.Code)
+	if recIndex.Code != http.StatusOK || !strings.Contains(recIndex.Body.String(), `data-tab="repeaters"`) || !strings.Contains(recIndex.Body.String(), `id="rep-cfg-path-mode"`) || !strings.Contains(recIndex.Body.String(), `id="rep-cfg-auth-mode"`) {
+		t.Fatalf("expected Repeaters tab, auth selector, and path selector in index.html, got %d", recIndex.Code)
 	}
 }
