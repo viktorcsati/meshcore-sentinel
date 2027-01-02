@@ -50,6 +50,7 @@ function switchTab(name) {
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
   if (name === 'settings' && !state.settingsDirty) loadSettings();
+  if (name === 'repeaters' && window.loadRepeatersTab) window.loadRepeatersTab();
 }
 
 async function loadHealth() {
@@ -791,6 +792,9 @@ function toggleRefresh() {
       loadRecentChat();
       loadDates();
       loadSummary();
+      if (document.getElementById('tab-repeaters')?.classList.contains('active') && window.loadRepeatersTab) {
+        window.loadRepeatersTab();
+      }
     }, 5000);
   }
 }

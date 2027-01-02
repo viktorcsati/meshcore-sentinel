@@ -13,6 +13,8 @@ import sys
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from repeater_poller import extract_lpp_telemetry, poll_repeater_async
+
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -173,12 +175,26 @@ def normalize_rx_log(payload: Dict[str, Any]) -> Dict[str, Any]:
 def parse_outbound_command(line: str) -> Optional[Dict[str, Any]]:
     """Validate an inbound command line from Go daemon stdin."""
     data = json.loads(line)
-    if not isinstance(data, dict) or data.get("cmd") != "send_channel_msg":
+    if not isinstance(data, dict):
         return None
-    text = str(data.get("text", "")).strip()
-    if not text:
-        return None
-    return {"cmd": "send_channel_msg", "channel_idx": int(data.get("channel_idx", 0)), "text": text}
+    kind = data.get("cmd")
+    if kind == "send_channel_msg":
+        text = str(data.get("text", "")).strip()
+        if not text:
+            return None
+        return {"cmd": "send_channel_msg", "channel_idx": int(data.get("channel_idx", 0)), "text": text}
+    if kind == "poll_repeater":
+        pubkey = str(data.get("pubkey", "")).strip().lower()
+        if not pubkey:
+            return None
+        return {
+            "cmd": "poll_repeater",
+            "repeater_id": str(data.get("repeater_id", "")).strip(),
+            "pubkey": pubkey,
+            "password": str(data.get("password", "")),
+            "request_id": str(data.get("request_id", "")).strip(),
+        }
+    return None
 
 
 def _extract_channel_info(ch_info: Any, fallback_idx: int) -> tuple[int, str]:
@@ -390,6 +406,9 @@ async def _run_bridge(args: argparse.Namespace) -> int:
     loop = asyncio.get_running_loop()
     stdin_reader, stdin_transport = await _open_stdin_reader(loop)
     keepalive_task = asyncio.create_task(_keepalive_loop(mc, disconnected_ev))
+    poll_lock = asyncio.Lock()
+    logged_in_keys: set[str] = set()
+    poll_tasks: set[asyncio.Task[Any]] = set()
     exit_code = 0
     try:
         disc_task = asyncio.create_task(disconnected_ev.wait())
@@ -407,14 +426,22 @@ async def _run_bridge(args: argparse.Namespace) -> int:
                 break
             try:
                 cmd = parse_outbound_command(line)
-                if cmd:
+                if cmd and cmd["cmd"] == "send_channel_msg":
                     await mc.commands.send_chan_msg(cmd["channel_idx"], cmd["text"])
+                elif cmd and cmd["cmd"] == "poll_repeater":
+                    task = asyncio.create_task(
+                        poll_repeater_async(mc, cmd, logged_in_keys, poll_lock, _emit, _log)
+                    )
+                    poll_tasks.add(task)
+                    task.add_done_callback(poll_tasks.discard)
             except Exception as exc:
                 _log(f"command error: {exc}")
         if not disc_task.done():
             disc_task.cancel()
     finally:
         disconnected_ev.set()
+        for pt in list(poll_tasks):
+            pt.cancel()
         if stdin_transport is not None:
             stdin_transport.close()
         keepalive_task.cancel()

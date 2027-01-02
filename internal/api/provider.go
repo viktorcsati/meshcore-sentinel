@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/viktorcsati/meshcore-sentinel/internal/config"
 	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
+	"github.com/viktorcsati/meshcore-sentinel/internal/repeater"
 )
 
 // ErrRadioDisconnected is returned when a TX command is requested without an active radio session.
@@ -53,6 +55,15 @@ type MessageSender interface {
 // NodesProvider exposes resolved known mesh nodes and locations to the API.
 type NodesProvider interface {
 	Nodes() interface{}
+}
+
+// RepeatersProvider exposes monitored solar repeater configs, history, forecasts, and polling triggers.
+type RepeatersProvider interface {
+	Repeaters() []repeater.Overview
+	RepeaterHistory(id string, hours int) (repeater.Overview, []repeater.Sample, error)
+	PollRepeater(id string) error
+	UpsertRepeater(rc config.RepeaterConfig) (repeater.Overview, error)
+	DeleteRepeater(id string) error
 }
 
 // Server holds dependencies for the read-only LAN HTTP export API.

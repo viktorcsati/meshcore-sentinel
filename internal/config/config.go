@@ -10,18 +10,34 @@ import (
 
 // Config holds the full runtime configuration for meshcore-sentinel.
 type Config struct {
-	BotName          string        `json:"bot_name"`
-	BotPubKey        string        `json:"bot_pubkey"`
-	ObserveOnly      bool          `json:"observe_only"`
-	CaptureMode      string        `json:"capture_mode"`
-	LogRXRaw         bool          `json:"log_rx_raw"`
-	LogAdverts       bool          `json:"log_adverts"`
-	LogOtherChannels bool          `json:"log_other_channels"`
-	AllowedChannels  []string      `json:"allowed_channels"`
-	Bridge           BridgeConfig  `json:"bridge"`
-	Safety           SafetyConfig  `json:"safety"`
-	Storage          StorageConfig `json:"storage"`
-	API              APIConfig     `json:"api"`
+	BotName          string           `json:"bot_name"`
+	BotPubKey        string           `json:"bot_pubkey"`
+	ObserveOnly      bool             `json:"observe_only"`
+	CaptureMode      string           `json:"capture_mode"`
+	LogRXRaw         bool             `json:"log_rx_raw"`
+	LogAdverts       bool             `json:"log_adverts"`
+	LogOtherChannels bool             `json:"log_other_channels"`
+	AllowedChannels  []string         `json:"allowed_channels"`
+	Bridge           BridgeConfig     `json:"bridge"`
+	Safety           SafetyConfig     `json:"safety"`
+	Storage          StorageConfig    `json:"storage"`
+	API              APIConfig        `json:"api"`
+	Repeaters        []RepeaterConfig `json:"repeaters,omitempty"`
+}
+
+// RepeaterConfig configures periodic battery and telemetry polling for a remote MeshCore repeater.
+type RepeaterConfig struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	PubKey          string `json:"pubkey"`
+	Password        string `json:"password,omitempty"`
+	PasswordEnv     string `json:"password_env,omitempty"`
+	Enabled         bool   `json:"enabled"`
+	PollIntervalSec int    `json:"poll_interval_sec"`
+	CapacityMAh     int    `json:"capacity_mah"`
+	EmptyMV         int    `json:"empty_mv"`
+	FullMV          int    `json:"full_mv"`
+	RetentionDays   int    `json:"retention_days"`
 }
 
 // BridgeConfig controls the supervised meshcore_py stdio child process.
@@ -122,6 +138,44 @@ func Default() Config {
 	}
 }
 
+// ApplyRepeaterDefaults fills omitted repeater thresholds and intervals with safe RAK WisMesh 3200 mAh defaults.
+func (c *Config) ApplyRepeaterDefaults() {
+	for i := range c.Repeaters {
+		rc := &c.Repeaters[i]
+		rc.ID = strings.TrimSpace(rc.ID)
+		rc.Name = strings.TrimSpace(rc.Name)
+		rc.PubKey = strings.ToLower(strings.TrimSpace(rc.PubKey))
+		if rc.Name == "" {
+			rc.Name = rc.ID
+		}
+		if rc.PollIntervalSec == 0 {
+			rc.PollIntervalSec = 3600
+		}
+		if rc.CapacityMAh == 0 {
+			rc.CapacityMAh = 3200
+		}
+		if rc.EmptyMV == 0 {
+			rc.EmptyMV = 3300
+		}
+		if rc.FullMV == 0 {
+			rc.FullMV = 4190
+		}
+		if rc.RetentionDays == 0 {
+			rc.RetentionDays = 365
+		}
+	}
+}
+
+// HasRepeaterSecrets reports whether any configured repeater carries an inline password.
+func (c Config) HasRepeaterSecrets() bool {
+	for _, rc := range c.Repeaters {
+		if strings.TrimSpace(rc.Password) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // Load reads a JSON config file layered on top of Default() and validates it.
 func Load(path string) (Config, error) {
 	cfg := Default()
@@ -132,6 +186,7 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return cfg, fmt.Errorf("parse config %s: %w", path, err)
 	}
+	cfg.ApplyRepeaterDefaults()
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
 	}
@@ -139,10 +194,12 @@ func Load(path string) (Config, error) {
 }
 
 // Save validates cfg and writes it atomically to path as indented JSON.
+// Uses mode 0600 when repeater passwords are stored in config.json.
 func Save(path string, cfg Config) error {
 	if path == "" {
 		return errors.New("config path is empty")
 	}
+	cfg.ApplyRepeaterDefaults()
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
@@ -151,19 +208,35 @@ func Save(path string, cfg Config) error {
 		return fmt.Errorf("marshal config: %w", err)
 	}
 	data = append(data, '\n')
+	mode := os.FileMode(0644)
+	if cfg.HasRepeaterSecrets() {
+		mode = 0600
+	}
 	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
+	if err := os.WriteFile(tmpPath, data, mode); err != nil {
 		return fmt.Errorf("write temp config: %w", err)
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
 		return fmt.Errorf("rename config: %w", err)
 	}
+	_ = os.Chmod(path, mode)
 	return nil
+}
+
+func isValidHexString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return len(s) > 0
 }
 
 // Validate checks safety, capture, bridge, and storage constraints.
 func (c Config) Validate() error {
+	c.ApplyRepeaterDefaults()
 	if c.CaptureMode != "all" && c.CaptureMode != "ping_only" {
 		return fmt.Errorf("invalid capture_mode %q (want 'all' or 'ping_only')", c.CaptureMode)
 	}
@@ -188,6 +261,28 @@ func (c Config) Validate() error {
 	}
 	if c.Storage.FlushIntervalSec <= 0 || c.Storage.FlushMaxBytes <= 0 || c.Storage.MaxStorageMB <= 0 {
 		return errors.New("storage flush_interval_sec, flush_max_bytes, and max_storage_mb must be positive")
+	}
+	seenIDs := make(map[string]bool, len(c.Repeaters))
+	for i, rc := range c.Repeaters {
+		if rc.ID == "" {
+			return fmt.Errorf("repeaters[%d].id must not be empty", i)
+		}
+		if seenIDs[rc.ID] {
+			return fmt.Errorf("duplicate repeater id %q", rc.ID)
+		}
+		seenIDs[rc.ID] = true
+		if len(rc.PubKey) < 12 || !isValidHexString(rc.PubKey) {
+			return fmt.Errorf("repeaters[%d].pubkey must be hex (>= 12 chars)", i)
+		}
+		if rc.PollIntervalSec < 300 {
+			return fmt.Errorf("repeaters[%d].poll_interval_sec must be >= 300 (got %d)", i, rc.PollIntervalSec)
+		}
+		if rc.EmptyMV < 2000 || rc.FullMV <= rc.EmptyMV {
+			return fmt.Errorf("repeaters[%d] invalid voltage bounds empty=%d full=%d", i, rc.EmptyMV, rc.FullMV)
+		}
+		if rc.CapacityMAh < 0 || rc.RetentionDays <= 0 {
+			return fmt.Errorf("repeaters[%d] capacity_mah must be >=0 and retention_days >0", i)
+		}
 	}
 	return nil
 }

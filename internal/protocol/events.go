@@ -10,14 +10,16 @@ const (
 	// SchemaVersion marks the portable NDJSON record schema version.
 	SchemaVersion = 1
 
-	EventChannelMsg = "channel_msg"
-	EventRXLogData  = "rx_log_data"
-	EventAdvert     = "advert"
-	EventSelfInfo   = "self_info"
-	EventStatus     = "status"
-	EventNodesSync  = "nodes_sync"
+	EventChannelMsg        = "channel_msg"
+	EventRXLogData         = "rx_log_data"
+	EventAdvert            = "advert"
+	EventSelfInfo          = "self_info"
+	EventStatus            = "status"
+	EventNodesSync         = "nodes_sync"
+	EventRepeaterTelemetry = "repeater_telemetry"
 
 	CmdSendChannelMsg = "send_channel_msg"
+	CmdPollRepeater   = "poll_repeater"
 
 	DecisionReplied            = "replied"
 	DecisionDryRun             = "dry_run"
@@ -78,13 +80,36 @@ type InboundEvent struct {
 	Channels        []ChannelInfo `json:"channels,omitempty"`
 	Nodes           []NodeInfo    `json:"nodes,omitempty"`
 	Status          string        `json:"status,omitempty"`
+	RepeaterID      string        `json:"repeater_id,omitempty"`
+	PubKey          string        `json:"pubkey,omitempty"`
+	RequestID       string        `json:"request_id,omitempty"`
+	OK              *bool         `json:"ok,omitempty"`
+	Error           string        `json:"error,omitempty"`
+	BatteryMV       int           `json:"battery_mv,omitempty"`
+	VoltageV        float64       `json:"voltage_v,omitempty"`
+	TempC           *float64      `json:"temp_c,omitempty"`
+	HumidityPct     *float64      `json:"humidity_pct,omitempty"`
+	PressureHPa     *float64      `json:"pressure_hpa,omitempty"`
+	UptimeSec       uint32        `json:"uptime_sec,omitempty"`
+	NoiseFloor      int           `json:"noise_floor,omitempty"`
+	LastRSSI        int           `json:"last_rssi,omitempty"`
+	LastSNR         float64       `json:"last_snr,omitempty"`
+	TxQueueLen      int           `json:"tx_queue_len,omitempty"`
+	NbRecv          uint32        `json:"nb_recv,omitempty"`
+	NbSent          uint32        `json:"nb_sent,omitempty"`
+	AirtimeSec      uint32        `json:"airtime_sec,omitempty"`
+	RxAirtimeSec    uint32        `json:"rx_airtime_sec,omitempty"`
 }
 
 // OutboundCommand is one NDJSON command written to meshcore_bridge.py stdin.
 type OutboundCommand struct {
 	Cmd        string `json:"cmd"`
 	ChannelIdx int    `json:"channel_idx"`
-	Text       string `json:"text"`
+	Text       string `json:"text,omitempty"`
+	RepeaterID string `json:"repeater_id,omitempty"`
+	PubKey     string `json:"pubkey,omitempty"`
+	Password   string `json:"password,omitempty"`
+	RequestID  string `json:"request_id,omitempty"`
 }
 
 // RecordedEvent is the portable NDJSON row written to data/events/YYYY-MM-DD.jsonl.

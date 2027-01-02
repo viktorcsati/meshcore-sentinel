@@ -48,6 +48,8 @@ func (r *Runner) startPeriodicFlush(ctx context.Context) func() {
 func (r *Runner) Run(ctx context.Context) error {
 	stopFlush := r.startPeriodicFlush(ctx)
 	defer stopFlush()
+	stopRepeaters := r.startRepeaterPoller(ctx)
+	defer stopRepeaters()
 	if r.transportFactory != nil {
 		return r.runSupervised(ctx)
 	}
@@ -98,6 +100,8 @@ func (r *Runner) handleEvent(ev protocol.InboundEvent) {
 		r.recordRXLog(ev)
 	case protocol.EventChannelMsg:
 		r.handleChannelMsg(ev)
+	case protocol.EventRepeaterTelemetry:
+		r.handleRepeaterTelemetry(ev)
 	case protocol.EventStatus:
 		r.recordStatusEvent(ev)
 	default:

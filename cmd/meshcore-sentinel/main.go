@@ -60,6 +60,9 @@ func main() {
 	if *cfgPath != "" {
 		runner.SetConfigPath(*cfgPath)
 	}
+	if *dryRun {
+		runner.SetDryRun(true)
+	}
 
 	var apiSrv *api.Server
 	if cfg.API.Enabled {

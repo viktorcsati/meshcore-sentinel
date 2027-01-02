@@ -315,5 +315,85 @@ class TestDiscoverChannels(unittest.TestCase):
         self.assertEqual(nodes[0]["name"], "Grand Hotel Savoy")
         self.assertEqual(nodes[0]["node_type"], 2)
 
+    def test_repeater_poll_commands_lpp_and_session_cache(self):
+        import repeater_poller as poller
+
+        cmd = bridge.parse_outbound_command(json.dumps({
+            "cmd": "poll_repeater",
+            "repeater_id": "furedi",
+            "pubkey": "11447E5798DD9778",
+            "password": "secret",
+            "request_id": "req-1",
+        }))
+        self.assertIsNotNone(cmd)
+        self.assertEqual(cmd["cmd"], "poll_repeater")
+        self.assertEqual(cmd["pubkey"], "11447e5798dd9778")
+
+        parsed = bridge.extract_lpp_telemetry([
+            {"channel": 1, "type": "voltage", "value": 3.87},
+            {"channel": 1, "type": "temperature", "value": 14.2},
+            {"channel": 1, "type": "humidity", "value": 51.0},
+        ])
+        self.assertEqual(parsed["voltage_v"], 3.87)
+        self.assertEqual(parsed["temp_c"], 14.2)
+        self.assertEqual(parsed["humidity_pct"], 51.0)
+
+        class MockMC:
+            def __init__(self):
+                self.logins = 0
+                self.expire_once = False
+                self.commands = self
+
+            def get_contact_by_key_prefix(self, prefix):
+                return {"public_key": "11447e5798dd9778"}
+
+            async def send_login_sync(self, contact, pwd, timeout=15):
+                self.logins += 1
+                return {"permissions": 1}
+
+            async def req_status_sync(self, contact, timeout=15):
+                if self.expire_once:
+                    self.expire_once = False
+                    return None
+                return {
+                    "bat": 3892,
+                    "uptime": 12000,
+                    "noise_floor": -108,
+                    "last_rssi": -84,
+                    "last_snr": 10.5,
+                    "nb_recv": 500,
+                    "nb_sent": 420,
+                    "airtime": 900,
+                    "rx_airtime": 750,
+                }
+
+            async def req_telemetry_sync(self, contact, timeout=15):
+                return [{"channel": 1, "type": "temperature", "value": 9.6}, {"channel": 1, "type": "voltage", "value": 3.89}]
+
+        async def run_test():
+            mc = MockMC()
+            lock = asyncio.Lock()
+            logged = set()
+            emitted = []
+            logs = []
+
+            await poller.poll_repeater_async(mc, cmd, logged, lock, emitted.append, logs.append)
+            await poller.poll_repeater_async(mc, cmd, logged, lock, emitted.append, logs.append)
+            # Cached session -> only 1 login for 2 polls.
+            self.assertEqual(mc.logins, 1)
+            self.assertTrue(emitted[0]["ok"])
+            self.assertEqual(emitted[0]["battery_mv"], 3892)
+            self.assertEqual(emitted[0]["temp_c"], 9.6)
+
+            # Simulate session expiry -> retries login once.
+            mc.expire_once = True
+            await poller.poll_repeater_async(mc, cmd, logged, lock, emitted.append, logs.append)
+            self.assertEqual(mc.logins, 2)
+            self.assertTrue(emitted[2]["ok"])
+            for ev in emitted:
+                self.assertNotIn("secret", json.dumps(ev))
+
+        asyncio.run(run_test())
+
 if __name__ == "__main__":
     unittest.main()

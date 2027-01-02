@@ -17,6 +17,7 @@ func cloneConfig(cfg config.Config) config.Config {
 	c := cfg
 	c.AllowedChannels = append([]string(nil), cfg.AllowedChannels...)
 	c.Safety.Triggers = append([]string(nil), cfg.Safety.Triggers...)
+	c.Repeaters = append([]config.RepeaterConfig(nil), cfg.Repeaters...)
 	return c
 }
 

@@ -56,3 +56,53 @@ func TestLoadOverridesAndValidation(t *testing.T) {
 		t.Fatal("expected empty AllowedChannels to fail validation")
 	}
 }
+
+func TestRepeaterConfigValidationAndSecretPermissions(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cfg.json")
+
+	cfg := Default()
+	cfg.Repeaters = []RepeaterConfig{
+		{
+			ID:       "hu-bu-xiv-furedi",
+			Name:     "HU-BU-XIV-Furedi",
+			PubKey:   "11447E5798DD9778344468BB2119300338A8A48A9A331EEAAE7CFF0F1D57D165",
+			Password: "secret-admin-pass",
+			Enabled:  true,
+		},
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save with repeater failed: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected 0600 file permissions when repeater password set, got %o", info.Mode().Perm())
+	}
+
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load saved config failed: %v", err)
+	}
+	rc := loaded.Repeaters[0]
+	if rc.PubKey != "11447e5798dd9778344468bb2119300338a8a48a9a331eeaae7cff0f1d57d165" {
+		t.Fatalf("expected lowercased pubkey, got %q", rc.PubKey)
+	}
+	if rc.PollIntervalSec != 3600 || rc.CapacityMAh != 3200 || rc.EmptyMV != 3300 || rc.FullMV != 4190 || rc.RetentionDays != 365 {
+		t.Fatalf("unexpected repeater defaults: %+v", rc)
+	}
+
+	bad := Default()
+	bad.Repeaters = []RepeaterConfig{{ID: "r1", PubKey: "not-hex!", PollIntervalSec: 3600, EmptyMV: 3300, FullMV: 4190, RetentionDays: 30}}
+	if err := bad.Validate(); err == nil {
+		t.Fatal("expected invalid hex pubkey to fail validation")
+	}
+
+	badInterval := Default()
+	badInterval.Repeaters = []RepeaterConfig{{ID: "r1", PubKey: "11447e5798dd", PollIntervalSec: 60, EmptyMV: 3300, FullMV: 4190, RetentionDays: 30}}
+	if err := badInterval.Validate(); err == nil {
+		t.Fatal("expected poll_interval_sec < 300 to fail validation")
+	}
+}

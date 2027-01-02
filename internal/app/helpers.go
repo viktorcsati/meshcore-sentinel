@@ -14,6 +14,7 @@ import (
 	"github.com/viktorcsati/meshcore-sentinel/internal/correlator"
 	"github.com/viktorcsati/meshcore-sentinel/internal/geo"
 	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
+	"github.com/viktorcsati/meshcore-sentinel/internal/repeater"
 	"github.com/viktorcsati/meshcore-sentinel/internal/responder"
 	"github.com/viktorcsati/meshcore-sentinel/internal/safety"
 	"github.com/viktorcsati/meshcore-sentinel/internal/storage"
@@ -34,6 +35,9 @@ type Runner struct {
 	collector         *storage.Collector
 	deduper           *messageDeduper
 	atlas             *geo.Atlas
+	repeaterStore     *repeater.Store
+	repeaterLastPoll  map[string]time.Time
+	dryRun            bool
 	sleepFunc         func(time.Duration)
 	backoffWait       func(ctx context.Context, d time.Duration) bool
 	nowFunc           func() time.Time
@@ -125,6 +129,8 @@ func buildRunner(cfg config.Config) (*Runner, error) {
 		collector:        col,
 		deduper:          newMessageDeduper(cfg.Storage.DataDir),
 		atlas:            geo.NewAtlas(cfg.Storage.DataDir, cfg.Bridge.Mode != "mock"),
+		repeaterStore:    repeater.NewStore(cfg.Storage.DataDir),
+		repeaterLastPoll: make(map[string]time.Time),
 		autoReconnect:    cfg.Bridge.AutoReconnect,
 		reconnectNotify:  make(chan struct{}, 1),
 		nowFunc:          time.Now,

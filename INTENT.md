@@ -46,4 +46,4 @@ Operators on MeshCore EU_868 need a lightweight, safe way to confirm whether the
   - `GET /api/summaries/latest.json`
   - `GET /api/events/{date}.jsonl` (strict `YYYY-MM-DD` validation; transparently serves `.jsonl.gz` when rotated)
   - `GET /api/bundle/latest.tar.gz` (portable tarball of summaries + recent raw logs for Daedalus/AI analysis)
-- **INV-10 (Modularity & Offline Verification):** Keep every `.go` file small and focused (`<180` lines target, `<250` hard cap) with deterministic offline unit/integration tests using injectable clocks and `MockTransport`.
+- **INV-10 (Smart Modularity & Offline Verification):** Keep functions concise (`≤80–120` lines) and modules cohesive (`300–350` lines soft cap for `.go` logic, `450–500` for declarative/atlas/CSS/HTML files; `≥40`-line domain-named floor; Boy-Scout cadence) with deterministic offline unit/integration tests using injectable clocks and `MockTransport`.

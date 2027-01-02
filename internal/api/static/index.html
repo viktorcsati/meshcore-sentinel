@@ -28,6 +28,7 @@
   </div>
   <nav class="tabs" aria-label="Primary sections">
     <button type="button" class="tab-btn active" data-tab="channels">Channels</button>
+    <button type="button" class="tab-btn" data-tab="repeaters">Repeaters</button>
     <button type="button" class="tab-btn" data-tab="settings">Auto-Reply &amp; Settings</button>
     <button type="button" class="tab-btn" data-tab="activity">Activity &amp; RF Log</button>
   </nav>
@@ -80,6 +81,66 @@
           <button type="button" id="send-btn" class="primary">Send</button>
         </div>
         <div id="send-feedback" class="msg-status"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-repeaters" class="tab-panel">
+    <div class="panel repeater-toolbar">
+      <div class="repeater-toolbar-left">
+        <label class="toggle-lbl">Repeater <select id="rep-select"></select></label>
+        <span id="rep-status-pill" class="pill info">COLLECTING</span>
+        <span id="rep-freeze-pill" class="pill err hidden">FREEZING &le;0&deg;C</span>
+        <span id="rep-last-poll" class="history-pill mono-num">Last poll: &mdash;</span>
+      </div>
+      <div class="repeater-toolbar-right">
+        <div class="range-group" role="group" aria-label="History window">
+          <button type="button" class="btn-ghost rep-range active" data-hours="24">24h</button>
+          <button type="button" class="btn-ghost rep-range" data-hours="168">7d</button>
+          <button type="button" class="btn-ghost rep-range" data-hours="720">30d</button>
+          <button type="button" class="btn-ghost rep-range" data-hours="2160">90d</button>
+        </div>
+        <button type="button" id="rep-poll-btn" class="primary">Poll Now</button>
+        <button type="button" id="rep-settings-toggle" class="btn-ghost">Repeater Settings</button>
+        <button type="button" id="rep-new-btn" class="btn-ghost">+ Add</button>
+      </div>
+    </div>
+    <div id="rep-feedback" class="msg-status"></div>
+    <div class="repeater-kpi-grid">
+      <div class="panel kpi-card"><div class="kpi-label">Battery Voltage &amp; SoC</div><div id="rep-kpi-volt" class="kpi-value mono-num">&mdash;</div><div id="rep-kpi-volt-sub" class="kpi-sub mono-num">Waiting for telemetry</div></div>
+      <div class="panel kpi-card"><div class="kpi-label">Solar Balance &amp; ETA</div><div id="rep-kpi-solar" class="kpi-value mono-num">&mdash;</div><div id="rep-kpi-solar-sub" class="kpi-sub mono-num">Collecting 24h baseline</div></div>
+      <div class="panel kpi-card"><div class="kpi-label">Temperature</div><div id="rep-kpi-temp" class="kpi-value mono-num">&mdash;</div><div id="rep-kpi-temp-sub" class="kpi-sub mono-num">24h range: &mdash;</div></div>
+      <div class="panel kpi-card"><div class="kpi-label">RF Link &amp; Uptime</div><div id="rep-kpi-rf" class="kpi-value mono-num">&mdash;</div><div id="rep-kpi-rf-sub" class="kpi-sub mono-num">Uptime: &mdash;</div></div>
+    </div>
+    <div id="rep-settings-panel" class="panel repeater-settings-card hidden">
+      <h2 id="rep-form-title">Repeater Settings</h2>
+      <div class="repeater-form-grid">
+        <div class="form-row"><label for="rep-cfg-id">ID slug</label><input type="text" id="rep-cfg-id" placeholder="hu-bu-xiv-furedi"></div>
+        <div class="form-row"><label for="rep-cfg-name">Display Name</label><input type="text" id="rep-cfg-name" placeholder="HU-BU-XIV-Furedi"></div>
+        <div class="form-row"><label for="rep-cfg-pubkey">Public Key (hex)</label><input type="text" id="rep-cfg-pubkey" class="input-wide" placeholder="11447e57..."></div>
+        <div class="form-row"><label for="rep-cfg-password">Admin Password</label><input type="password" id="rep-cfg-password" placeholder="Leave blank to keep stored"></div>
+        <div class="form-row"><label for="rep-cfg-enabled">Hourly polling enabled</label><input type="checkbox" id="rep-cfg-enabled" checked></div>
+        <div class="form-row"><label for="rep-cfg-interval">Poll interval (sec &ge;300)</label><input type="number" id="rep-cfg-interval" min="300" step="60" value="3600"></div>
+        <div class="form-row"><label for="rep-cfg-cap">Battery capacity (mAh)</label><input type="number" id="rep-cfg-cap" min="100" step="100" value="3200"></div>
+        <div class="form-row"><label for="rep-cfg-empty">Empty cutoff (mV)</label><input type="number" id="rep-cfg-empty" min="2500" max="4000" value="3300"></div>
+        <div class="form-row"><label for="rep-cfg-full">Full charge (mV)</label><input type="number" id="rep-cfg-full" min="3400" max="4400" value="4190"></div>
+        <div class="form-row"><label for="rep-cfg-ret">Retention (days)</label><input type="number" id="rep-cfg-ret" min="7" max="3650" value="365"></div>
+      </div>
+      <div class="settings-actions">
+        <button type="button" id="rep-save-btn" class="primary">Save Repeater</button>
+        <button type="button" id="rep-delete-btn" class="btn-ghost">Delete</button>
+        <button type="button" id="rep-cancel-btn" class="btn-ghost">Close</button>
+        <span id="rep-cfg-feedback" class="msg-status"></span>
+      </div>
+    </div>
+    <div class="repeater-charts-grid">
+      <div class="panel chart-card">
+        <div class="chart-head"><div><h3>Battery Voltage (V) &amp; Solar Forecast</h3><span id="rep-volt-meta" class="sidebar-sub mono-num">Cutoff &amp; projected depletion curve</span></div><span id="rep-hover-volt" class="history-pill mono-num">Hover chart for details</span></div>
+        <div id="rep-chart-volt" class="chart-wrap"></div>
+      </div>
+      <div class="panel chart-card">
+        <div class="chart-head"><div><h3>Repeater Temperature (&deg;C)</h3><span id="rep-temp-meta" class="sidebar-sub mono-num">0&deg;C Li-Ion charging threshold</span></div><span id="rep-hover-temp" class="history-pill mono-num">Hover chart for details</span></div>
+        <div id="rep-chart-temp" class="chart-wrap"></div>
       </div>
     </div>
   </section>
@@ -167,5 +228,6 @@
 </main>
 
 <script src="/app.js"></script>
+<script src="/repeater.js"></script>
 </body>
 </html>

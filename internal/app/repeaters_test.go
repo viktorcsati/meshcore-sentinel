@@ -1,0 +1,122 @@
+package app
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/viktorcsati/meshcore-sentinel/internal/config"
+	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
+	"github.com/viktorcsati/meshcore-sentinel/internal/transport"
+)
+
+func TestRunnerRepeaterPollAndTelemetryIngestion(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+
+	cfg := config.Default()
+	cfg.Bridge.Mode = "mock"
+	cfg.Storage.DataDir = filepath.Join(dir, "data")
+	cfg.Repeaters = []config.RepeaterConfig{
+		{
+			ID:              "hu-bu-xiv-furedi",
+			Name:            "HU-BU-XIV-Furedi",
+			PubKey:          "11447e5798dd9778344468bb2119300338a8a48a9a331eeaae7cff0f1d57d165",
+			Password:        "super-secret-pass",
+			Enabled:         true,
+			PollIntervalSec: 3600,
+			CapacityMAh:     3200,
+			EmptyMV:         3300,
+			FullMV:          4190,
+			RetentionDays:   365,
+		},
+	}
+
+	runner, err := NewRunner(cfg)
+	if err != nil {
+		t.Fatalf("NewRunner: %v", err)
+	}
+	runner.SetConfigPath(cfgPath)
+
+	mockTr := runner.transport.(*transport.MockTransport)
+	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	runner.nowFunc = func() time.Time { return now }
+
+	// Connect bridge via self_info.
+	runner.handleEvent(protocol.InboundEvent{
+		Type:    protocol.EventSelfInfo,
+		BotName: "NHPing",
+	})
+
+	// Trigger due repeater poll directly.
+	runner.pollDueRepeaters(context.Background())
+
+	cmds := mockTr.Sent()
+	if len(cmds) != 1 || cmds[0].Cmd != protocol.CmdPollRepeater || cmds[0].RepeaterID != "hu-bu-xiv-furedi" {
+		t.Fatalf("expected 1 poll_repeater command, got %+v", cmds)
+	}
+	if cmds[0].Password != "super-secret-pass" {
+		t.Fatal("expected resolved password in bridge command")
+	}
+
+	// Second call within 1h interval must NOT send another poll.
+	runner.pollDueRepeaters(context.Background())
+	if len(mockTr.Sent()) != 1 {
+		t.Fatalf("expected 1 total poll command within interval, got %d", len(mockTr.Sent()))
+	}
+
+	// Manual PollRepeater within 30s must rate-limit cleanly.
+	if err := runner.PollRepeater("hu-bu-xiv-furedi"); err == nil || !strings.Contains(err.Error(), "rate-limited") {
+		t.Fatalf("expected rate-limit error on immediate manual poll, got %v", err)
+	}
+
+	// Feed telemetry event back from bridge.
+	okVal := true
+	tempVal := 7.8
+	runner.handleEvent(protocol.InboundEvent{
+		Type:       protocol.EventRepeaterTelemetry,
+		Timestamp:  now.Format(time.RFC3339),
+		RepeaterID: "hu-bu-xiv-furedi",
+		PubKey:     cfg.Repeaters[0].PubKey,
+		OK:         &okVal,
+		BatteryMV:  3910,
+		TempC:      &tempVal,
+		LastSNR:    11.0,
+		LastRSSI:   -81,
+		UptimeSec:  360000,
+	})
+
+	ovs := runner.RepeatersOverview()
+	if len(ovs) != 1 || !ovs[0].HasPassword || ovs[0].Latest == nil || ovs[0].Latest.BatteryMV != 3910 {
+		t.Fatalf("unexpected RepeatersOverview: %+v", ovs)
+	}
+	if ovs[0].Forecast.TempCurrentC == nil || *ovs[0].Forecast.TempCurrentC != 7.8 {
+		t.Fatalf("expected TempCurrentC=7.8, got %+v", ovs[0].Forecast.TempCurrentC)
+	}
+
+	// Upsert without password preserves existing stored secret.
+	updated, err := runner.UpsertRepeater(config.RepeaterConfig{
+		ID:              "hu-bu-xiv-furedi",
+		Name:            "Furedi Roof",
+		PubKey:          cfg.Repeaters[0].PubKey,
+		Enabled:         true,
+		PollIntervalSec: 1800,
+		CapacityMAh:     3200,
+		EmptyMV:         3300,
+		FullMV:          4190,
+		RetentionDays:   365,
+	})
+	if err != nil || !updated.HasPassword || updated.PollIntervalSec != 1800 || updated.Name != "Furedi Roof" {
+		t.Fatalf("UpsertRepeater unexpected result: %+v err=%v", updated, err)
+	}
+
+	// DryRun blocks polling even if enabled.
+	runner.SetDryRun(true)
+	now = now.Add(2 * time.Hour)
+	runner.pollDueRepeaters(context.Background())
+	if len(mockTr.Sent()) != 1 {
+		t.Fatalf("expected dryRun to block pollDueRepeaters, got %d cmds", len(mockTr.Sent()))
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"github.com/viktorcsati/meshcore-sentinel/internal/api"
 	"github.com/viktorcsati/meshcore-sentinel/internal/config"
 	"github.com/viktorcsati/meshcore-sentinel/internal/protocol"
+	"github.com/viktorcsati/meshcore-sentinel/internal/repeater"
 	"github.com/viktorcsati/meshcore-sentinel/internal/storage"
 )
 
@@ -180,6 +181,41 @@ func (p *statusProvider) Nodes() interface{} {
 		return []interface{}{}
 	}
 	return p.runner.atlas.SnapshotNodes()
+}
+
+func (p *statusProvider) Repeaters() []repeater.Overview {
+	if p.runner == nil {
+		return []repeater.Overview{}
+	}
+	return p.runner.RepeatersOverview()
+}
+
+func (p *statusProvider) RepeaterHistory(id string, hours int) (repeater.Overview, []repeater.Sample, error) {
+	if p.runner == nil {
+		return repeater.Overview{}, nil, api.ErrRadioDisconnected
+	}
+	return p.runner.RepeaterHistory(id, hours)
+}
+
+func (p *statusProvider) PollRepeater(id string) error {
+	if p.runner == nil {
+		return api.ErrRadioDisconnected
+	}
+	return p.runner.PollRepeater(id)
+}
+
+func (p *statusProvider) UpsertRepeater(rc config.RepeaterConfig) (repeater.Overview, error) {
+	if p.runner == nil {
+		return repeater.Overview{}, api.ErrRadioDisconnected
+	}
+	return p.runner.UpsertRepeater(rc)
+}
+
+func (p *statusProvider) DeleteRepeater(id string) error {
+	if p.runner == nil {
+		return api.ErrRadioDisconnected
+	}
+	return p.runner.DeleteRepeater(id)
 }
 
 // StatusProvider returns an api.StatusProvider for this runner.

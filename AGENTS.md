@@ -4,7 +4,7 @@ Read `INTENT.md` before making changes.
 
 ## Hard Rules
 1. **Zero external Go dependencies:** `go.mod` must remain pure Go standard library (`GOPROXY=off`, `GOSUMDB=off`).
-2. **Modularity:** Keep every `.go` file `<180` lines (hard ceiling `250`). Add sibling files rather than growing monoliths.
+2. **Smart Modularity:** Keep functions concise (`≤80–120` lines) before splitting files. Soft caps: `300–350` lines for `.go`/`.py`/`.js` logic files; `450–500` lines for declarative/data/atlas/CSS/HTML files (like `atlas.go`). Maintain a `≥40`-line domain-named cohesion floor (no tiny avoidance-sibling files) and apply Boy-Scout splits on touched code.
 3. **Safety invariants:** Never change `ObserveOnly` default away from `true`, never remove anti-loop/self-ignore checks, never emit non-ASCII/emojis in radio replies, and never exceed `135` bytes for TX replies.
 4. **Offline tests:** Every new package must include deterministic `*_test.go` tests with injectable clocks or `transport.MockTransport` (no live serial/BLE/network).
 5. **Verification command:** `go test -p 2 ./...`
