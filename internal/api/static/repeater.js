@@ -196,9 +196,21 @@
     }
 
     if (fc.current_mv > 0) {
-      const dSign = fc.delta_24h_mv >= 0 ? '+' : '';
+      let deltaText = 'Baseline collecting';
+      if (fc.has_delta_24h) {
+        const dVal = fc.delta_24h_mv || 0;
+        const dSign = dVal >= 0 ? '+' : '';
+        deltaText = `24h delta: ${dSign}${dVal} mV`;
+      } else if (fc.has_delta_span) {
+        const dVal = fc.delta_span_mv || 0;
+        const dSign = dVal >= 0 ? '+' : '';
+        const spanLbl = fc.span_hours >= 1
+          ? (Number(fc.span_hours).toFixed(1) + 'h')
+          : (Math.max(1, Math.round((fc.span_hours || 0) * 60)) + 'm');
+        deltaText = `${spanLbl} delta: ${dSign}${dVal} mV`;
+      }
       el('rep-kpi-volt').textContent = (fc.current_mv / 1000).toFixed(2) + ' V · ' + fc.current_soc_pct.toFixed(0) + '%';
-      el('rep-kpi-volt-sub').textContent = `24h delta: ${dSign}${fc.delta_24h_mv || 0} mV (${fc.current_mv} mV · ${fc.capacity_mah || 3200} mAh)`;
+      el('rep-kpi-volt-sub').textContent = `${deltaText} (${fc.current_mv} mV · ${fc.capacity_mah || 3200} mAh)`;
     } else {
       el('rep-kpi-volt').textContent = '—';
       el('rep-kpi-volt-sub').textContent = 'No battery sample recorded yet';

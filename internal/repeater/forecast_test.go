@@ -60,6 +60,9 @@ func TestComputeForecast_SurplusSolarCycle(t *testing.T) {
 	if fc.Status != "surplus" {
 		t.Fatalf("expected surplus status on repeating solar recharge cycle, got %+v", fc)
 	}
+	if !fc.HasDelta24h {
+		t.Fatalf("expected HasDelta24h=true on 120h dataset, got %+v", fc)
+	}
 	if fc.EstimatedEmptyHours != nil {
 		t.Fatalf("expected nil EstimatedEmptyHours on surplus cycle, got %v", *fc.EstimatedEmptyHours)
 	}
@@ -118,5 +121,8 @@ func TestComputeForecast_CollectingSparseBaseline(t *testing.T) {
 	}
 	if fc.CurrentMV != 3848 || fc.ZeroSunAutonomyHours == nil {
 		t.Fatalf("expected interim current mV and zero-sun autonomy, got %+v", fc)
+	}
+	if fc.HasDelta24h || !fc.HasDeltaSpan || fc.DeltaSpanMV != -16 {
+		t.Fatalf("expected HasDelta24h=false, HasDeltaSpan=true, DeltaSpanMV=-16, got %+v", fc)
 	}
 }

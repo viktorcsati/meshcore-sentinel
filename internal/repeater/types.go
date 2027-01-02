@@ -32,6 +32,10 @@ type Forecast struct {
 	CurrentSoCPct        float64  `json:"current_soc_pct,omitempty"`
 	Delta24hMV           int      `json:"delta_24h_mv,omitempty"`
 	Delta24hSoC          float64  `json:"delta_24h_soc,omitempty"`
+	HasDelta24h          bool     `json:"has_delta_24h,omitempty"`
+	DeltaSpanMV          int      `json:"delta_span_mv,omitempty"`
+	DeltaSpanSoC         float64  `json:"delta_span_soc,omitempty"`
+	HasDeltaSpan         bool     `json:"has_delta_span,omitempty"`
 	NetMVPerDay          float64  `json:"net_mv_per_day,omitempty"`
 	NetSoCPerDay         float64  `json:"net_soc_per_day,omitempty"`
 	NightDrainSoCPerHr   float64  `json:"night_drain_soc_per_hr,omitempty"`

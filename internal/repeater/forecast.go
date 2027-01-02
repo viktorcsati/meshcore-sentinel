@@ -160,8 +160,14 @@ func ComputeForecast(samples []Sample, emptyMV, fullMV, capacityMAh int, now tim
 
 	// 24h delta against sample closest to 24h ago.
 	if baseline, ok := findBaseline24h(valid, latest.t); ok {
+		fc.HasDelta24h = true
 		fc.Delta24hMV = int(math.Round(latest.mv - baseline.mv))
 		fc.Delta24hSoC = round1(latest.soc - baseline.soc)
+	}
+	if len(valid) >= 2 {
+		fc.HasDeltaSpan = true
+		fc.DeltaSpanMV = int(math.Round(latest.mv - valid[0].mv))
+		fc.DeltaSpanSoC = round1(latest.soc - valid[0].soc)
 	}
 
 	// Estimate discharging slopes across consecutive 20m..4h intervals.
