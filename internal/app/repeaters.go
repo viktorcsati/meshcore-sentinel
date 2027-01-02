@@ -125,6 +125,8 @@ func (r *Runner) dispatchRepeaterPoll(ctx context.Context, rc config.RepeaterCon
 		RepeaterID: rc.ID,
 		PubKey:     rc.PubKey,
 		Password:   resolveRepeaterPassword(rc),
+		PathMode:   rc.PathMode,
+		Path:       rc.Path,
 		RequestID:  fmt.Sprintf("%s-%d", rc.ID, now.UnixNano()),
 	}
 	if err := tr.Send(ctx, cmd); err != nil {
@@ -196,6 +198,8 @@ func (r *Runner) handleRepeaterTelemetry(ev protocol.InboundEvent) {
 		NbSent:       ev.NbSent,
 		AirtimeSec:   ev.AirtimeSec,
 		RxAirtimeSec: ev.RxAirtimeSec,
+		RouteMode:    ev.RouteMode,
+		RoutePath:    ev.RoutePath,
 	}
 	if r.repeaterStore != nil {
 		_ = r.repeaterStore.Record(smp, retentionDays)
@@ -231,6 +235,8 @@ func (r *Runner) RepeatersOverview() []repeater.Overview {
 			HasPassword:     strings.TrimSpace(rc.Password) != "" || strings.TrimSpace(rc.PasswordEnv) != "",
 			Enabled:         rc.Enabled,
 			PollIntervalSec: rc.PollIntervalSec,
+			PathMode:        rc.PathMode,
+			Path:            rc.Path,
 			CapacityMAh:     rc.CapacityMAh,
 			EmptyMV:         rc.EmptyMV,
 			FullMV:          rc.FullMV,
@@ -283,6 +289,8 @@ func (r *Runner) RepeaterHistory(id string, hours int) (repeater.Overview, []rep
 		HasPassword:     strings.TrimSpace(rc.Password) != "" || strings.TrimSpace(rc.PasswordEnv) != "",
 		Enabled:         rc.Enabled,
 		PollIntervalSec: rc.PollIntervalSec,
+		PathMode:        rc.PathMode,
+		Path:            rc.Path,
 		CapacityMAh:     rc.CapacityMAh,
 		EmptyMV:         rc.EmptyMV,
 		FullMV:          rc.FullMV,

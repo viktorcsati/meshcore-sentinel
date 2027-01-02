@@ -208,6 +208,8 @@ def parse_outbound_command(line: str) -> Optional[Dict[str, Any]]:
             "repeater_id": str(data.get("repeater_id", "")).strip(),
             "pubkey": pubkey,
             "password": str(data.get("password", "")),
+            "path_mode": str(data.get("path_mode", "direct") or "direct").strip().lower(),
+            "path": str(data.get("path", "") or "").strip().lower(),
             "request_id": str(data.get("request_id", "")).strip(),
         }
     return None

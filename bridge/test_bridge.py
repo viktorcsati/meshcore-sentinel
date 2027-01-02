@@ -420,34 +420,48 @@ class TestDiscoverChannels(unittest.TestCase):
         asyncio.run(bridge._sync_radio_time_async(FailMC()))
         asyncio.run(bridge._sync_radio_time_async(object()))
 
-    def test_repeater_poll_resets_stale_multihop_path_and_retries_once(self):
+    def test_repeater_poll_enforces_direct_custom_flood_and_radio_paths(self):
         import repeater_poller as poller
 
-        cmd = bridge.parse_outbound_command(json.dumps({
-            "cmd": "poll_repeater",
-            "repeater_id": "furedi",
-            "pubkey": "11447E5798DD9778",
-            "password": "secret",
-            "request_id": "req-path",
-        }))
+        # 1) parse_custom_path supports 1B, 2B, 3B uniform hops and rejects invalid/mixed widths.
+        self.assertEqual(poller.parse_custom_path("AB, CD"), ("abcd", 0, "ab,cd"))
+        self.assertEqual(poller.parse_custom_path("598B > e737"), ("598be737", 1, "598b,e737"))
+        self.assertEqual(poller.parse_custom_path("11447e"), ("11447e", 2, "11447e"))
+        for bad_path in ("", "zzzz", "ab,598b"):
+            with self.assertRaises(ValueError):
+                poller.parse_custom_path(bad_path)
 
-        class StalePathMC:
-            def __init__(self):
-                self.logins = 0
-                self.resets = 0
+        class PathTrackingMC:
+            def __init__(self, initial_len=2, initial_path="598be737", fail_login=False):
+                self.contact = {
+                    "public_key": "11447e5798dd9778",
+                    "out_path_len": initial_len,
+                    "out_path": initial_path,
+                    "out_path_hash_mode": 1,
+                }
+                self.fail_login = fail_login
+                self.changed_calls = []
+                self.reset_calls = 0
                 self.commands = self
 
             def get_contact_by_key_prefix(self, prefix):
-                return {"public_key": "11447e5798dd9778", "out_path_len": 2}
+                return self.contact
+
+            async def change_contact_path(self, contact, path, path_hash_mode=None):
+                self.changed_calls.append((path, path_hash_mode))
+                contact["out_path"] = path
+                contact["out_path_hash_mode"] = path_hash_mode
+                contact["out_path_len"] = 0 if path == "" else len(path) // (2 * (path_hash_mode + 1))
+                return {"ok": True}
 
             async def reset_path(self, contact):
-                self.resets += 1
+                self.reset_calls += 1
                 contact["out_path_len"] = -1
+                contact["out_path"] = ""
                 return {"ok": True}
 
             async def send_login_sync(self, contact, pwd, timeout=15):
-                self.logins += 1
-                if self.logins == 1:
+                if self.fail_login:
                     return None
                 return {"permissions": 1}
 
@@ -458,16 +472,58 @@ class TestDiscoverChannels(unittest.TestCase):
                 return [{"channel": 1, "type": "temperature", "value": 8.4}]
 
         async def run_test():
-            mc = StalePathMC()
-            emitted = []
-            logs = []
-            await poller.poll_repeater_async(mc, cmd, set(), asyncio.Lock(), emitted.append, logs.append)
-            self.assertEqual(mc.resets, 1)
-            self.assertEqual(mc.logins, 2)
-            self.assertTrue(emitted[0]["ok"])
-            self.assertEqual(emitted[0]["battery_mv"], 3910)
-            self.assertTrue(any("out_path_len=2" in msg for msg in logs))
-            self.assertFalse(any("secret" in msg for msg in logs))
+            # Direct mode forces 0-hop direct and NEVER falls back to reset_path even on login timeout.
+            mc_direct_fail = PathTrackingMC(initial_len=2, initial_path="598be737", fail_login=True)
+            em1, logs1 = [], []
+            cmd_direct = bridge.parse_outbound_command(json.dumps({
+                "cmd": "poll_repeater",
+                "repeater_id": "furedi",
+                "pubkey": "11447E5798DD9778",
+                "password": "secret",
+            }))
+            self.assertEqual(cmd_direct["path_mode"], "direct")
+            await poller.poll_repeater_async(mc_direct_fail, cmd_direct, set(), asyncio.Lock(), em1.append, logs1.append)
+            self.assertEqual(mc_direct_fail.changed_calls, [("", 0)])
+            self.assertEqual(mc_direct_fail.reset_calls, 0)
+            self.assertFalse(em1[0]["ok"])
+            self.assertEqual(em1[0]["route_mode"], "direct")
+            self.assertFalse(any("secret" in msg for msg in logs1))
+
+            # Custom mode applies 2-byte hop prefixes and mode=1.
+            mc_custom = PathTrackingMC(initial_len=0, initial_path="", fail_login=False)
+            em2 = []
+            cmd_custom = bridge.parse_outbound_command(json.dumps({
+                "cmd": "poll_repeater",
+                "repeater_id": "furedi",
+                "pubkey": "11447E5798DD9778",
+                "password": "secret",
+                "path_mode": "custom",
+                "path": "598b, e737",
+            }))
+            await poller.poll_repeater_async(mc_custom, cmd_custom, set(), asyncio.Lock(), em2.append, lambda _: None)
+            self.assertEqual(mc_custom.changed_calls, [("598be737", 1)])
+            self.assertEqual(mc_custom.reset_calls, 0)
+            self.assertTrue(em2[0]["ok"])
+            self.assertEqual(em2[0]["route_mode"], "custom")
+            self.assertEqual(em2[0]["route_path"], "598b,e737")
+
+            # Flood mode sets reset_path when contact is direct.
+            mc_flood = PathTrackingMC(initial_len=0, initial_path="", fail_login=False)
+            em3 = []
+            cmd_flood = {**cmd_direct, "path_mode": "flood"}
+            await poller.poll_repeater_async(mc_flood, cmd_flood, set(), asyncio.Lock(), em3.append, lambda _: None)
+            self.assertEqual(mc_flood.reset_calls, 1)
+            self.assertEqual(em3[0]["route_mode"], "flood")
+
+            # Radio mode leaves cached path untouched.
+            mc_radio = PathTrackingMC(initial_len=2, initial_path="598be737", fail_login=False)
+            em4 = []
+            cmd_radio = {**cmd_direct, "path_mode": "radio"}
+            await poller.poll_repeater_async(mc_radio, cmd_radio, set(), asyncio.Lock(), em4.append, lambda _: None)
+            self.assertEqual(mc_radio.changed_calls, [])
+            self.assertEqual(mc_radio.reset_calls, 0)
+            self.assertEqual(em4[0]["route_mode"], "radio")
+            self.assertEqual(em4[0]["route_path"], "598be737")
 
         asyncio.run(run_test())
 

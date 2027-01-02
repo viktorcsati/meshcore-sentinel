@@ -52,6 +52,8 @@
       "password_env": "",
       "enabled": false,
       "poll_interval_sec": 3600,
+      "path_mode": "direct",
+      "path": "",
       "capacity_mah": 3200,
       "empty_mv": 3300,
       "full_mv": 4190,

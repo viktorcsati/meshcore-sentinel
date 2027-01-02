@@ -99,6 +99,8 @@ type InboundEvent struct {
 	NbSent          uint32        `json:"nb_sent,omitempty"`
 	AirtimeSec      uint32        `json:"airtime_sec,omitempty"`
 	RxAirtimeSec    uint32        `json:"rx_airtime_sec,omitempty"`
+	RouteMode       string        `json:"route_mode,omitempty"`
+	RoutePath       string        `json:"route_path,omitempty"`
 }
 
 // OutboundCommand is one NDJSON command written to meshcore_bridge.py stdin.
@@ -109,6 +111,8 @@ type OutboundCommand struct {
 	RepeaterID string `json:"repeater_id,omitempty"`
 	PubKey     string `json:"pubkey,omitempty"`
 	Password   string `json:"password,omitempty"`
+	PathMode   string `json:"path_mode,omitempty"`
+	Path       string `json:"path,omitempty"`
 	RequestID  string `json:"request_id,omitempty"`
 }
 

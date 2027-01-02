@@ -43,7 +43,7 @@ func (s *stubRepeaterProvider) PollRepeater(id string) error {
 func (s *stubRepeaterProvider) UpsertRepeater(rc config.RepeaterConfig) (repeater.Overview, error) {
 	cp := rc
 	s.upserted = &cp
-	return repeater.Overview{ID: rc.ID, Name: rc.Name, PubKey: rc.PubKey, HasPassword: rc.Password != "", Enabled: rc.Enabled}, nil
+	return repeater.Overview{ID: rc.ID, Name: rc.Name, PubKey: rc.PubKey, PathMode: rc.PathMode, Path: rc.Path, HasPassword: rc.Password != "", Enabled: rc.Enabled}, nil
 }
 func (s *stubRepeaterProvider) DeleteRepeater(id string) error {
 	s.deletedID = id
@@ -107,12 +107,12 @@ func TestRepeaterEndpointsAndStaticAsset(t *testing.T) {
 	}
 
 	// POST /api/repeaters upserts cleanly.
-	payload, _ := json.Marshal(config.RepeaterConfig{ID: "r2", Name: "R2", PubKey: "11447e5798dd", Password: "secret"})
+	payload, _ := json.Marshal(config.RepeaterConfig{ID: "r2", Name: "R2", PubKey: "11447e5798dd", PathMode: "custom", Path: "598b,e737", Password: "secret"})
 	reqUp := httptest.NewRequest(http.MethodPost, "/api/repeaters", bytes.NewReader(payload))
 	reqUp.Header.Set("Authorization", "Bearer tok123")
 	recUp := httptest.NewRecorder()
 	mux.ServeHTTP(recUp, reqUp)
-	if recUp.Code != http.StatusOK || stub.upserted == nil || strings.Contains(recUp.Body.String(), "secret") {
+	if recUp.Code != http.StatusOK || stub.upserted == nil || strings.Contains(recUp.Body.String(), "secret") || !strings.Contains(recUp.Body.String(), `"path_mode":"custom"`) {
 		t.Fatalf("POST /api/repeaters leaked password or failed: %d %s", recUp.Code, recUp.Body.String())
 	}
 
@@ -124,7 +124,7 @@ func TestRepeaterEndpointsAndStaticAsset(t *testing.T) {
 	}
 	recIndex := httptest.NewRecorder()
 	mux.ServeHTTP(recIndex, httptest.NewRequest(http.MethodGet, "/", nil))
-	if recIndex.Code != http.StatusOK || !strings.Contains(recIndex.Body.String(), `data-tab="repeaters"`) {
-		t.Fatalf("expected Repeaters tab in index.html, got %d", recIndex.Code)
+	if recIndex.Code != http.StatusOK || !strings.Contains(recIndex.Body.String(), `data-tab="repeaters"`) || !strings.Contains(recIndex.Body.String(), `id="rep-cfg-path-mode"`) {
+		t.Fatalf("expected Repeaters tab and path selector in index.html, got %d", recIndex.Code)
 	}
 }

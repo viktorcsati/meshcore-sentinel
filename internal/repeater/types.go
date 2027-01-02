@@ -20,6 +20,8 @@ type Sample struct {
 	NbSent       uint32   `json:"nb_sent,omitempty"`
 	AirtimeSec   uint32   `json:"airtime_sec,omitempty"`
 	RxAirtimeSec uint32   `json:"rx_airtime_sec,omitempty"`
+	RouteMode    string   `json:"route_mode,omitempty"`
+	RoutePath    string   `json:"route_path,omitempty"`
 }
 
 // Forecast summarizes battery health, diurnal solar sufficiency, and predicted depletion time.
@@ -60,6 +62,8 @@ type Overview struct {
 	HasPassword     bool     `json:"has_password"`
 	Enabled         bool     `json:"enabled"`
 	PollIntervalSec int      `json:"poll_interval_sec"`
+	PathMode        string   `json:"path_mode,omitempty"`
+	Path            string   `json:"path,omitempty"`
 	CapacityMAh     int      `json:"capacity_mah"`
 	EmptyMV         int      `json:"empty_mv"`
 	FullMV          int      `json:"full_mv"`

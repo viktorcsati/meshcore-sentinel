@@ -34,6 +34,8 @@ type RepeaterConfig struct {
 	PasswordEnv     string `json:"password_env,omitempty"`
 	Enabled         bool   `json:"enabled"`
 	PollIntervalSec int    `json:"poll_interval_sec"`
+	PathMode        string `json:"path_mode,omitempty"`
+	Path            string `json:"path,omitempty"`
 	CapacityMAh     int    `json:"capacity_mah"`
 	EmptyMV         int    `json:"empty_mv"`
 	FullMV          int    `json:"full_mv"`
@@ -163,7 +165,53 @@ func (c *Config) ApplyRepeaterDefaults() {
 		if rc.RetentionDays == 0 {
 			rc.RetentionDays = 365
 		}
+		rc.PathMode = strings.ToLower(strings.TrimSpace(rc.PathMode))
+		if rc.PathMode == "" {
+			rc.PathMode = "direct"
+		}
+		if rc.PathMode == "custom" {
+			if norm, err := NormalizeRepeaterPath(rc.Path); err == nil {
+				rc.Path = norm
+			} else {
+				rc.Path = strings.ToLower(strings.TrimSpace(rc.Path))
+			}
+		} else {
+			rc.Path = ""
+		}
 	}
+}
+
+// NormalizeRepeaterPath parses comma/space-separated 1-, 2-, or 3-byte hex hop prefixes into a canonical list.
+func NormalizeRepeaterPath(raw string) (string, error) {
+	fields := strings.FieldsFunc(strings.TrimSpace(raw), func(r rune) bool {
+		return r == ',' || r == ';' || r == '>' || r == ' ' || r == '\t' || r == '\n'
+	})
+	if len(fields) == 0 {
+		return "", errors.New("custom path requires at least one hex hop prefix")
+	}
+	hopLen := 0
+	totalBytes := 0
+	out := make([]string, 0, len(fields))
+	for _, tok := range fields {
+		h := strings.ToLower(strings.TrimSpace(tok))
+		if len(h) != 2 && len(h) != 4 && len(h) != 6 {
+			return "", fmt.Errorf("invalid hop %q: expected 2, 4, or 6 hex characters (1-3 bytes)", tok)
+		}
+		if !isValidHexString(h) {
+			return "", fmt.Errorf("invalid non-hex hop %q", tok)
+		}
+		if hopLen == 0 {
+			hopLen = len(h)
+		} else if len(h) != hopLen {
+			return "", fmt.Errorf("inconsistent hop prefix sizes (%d vs %d hex chars)", hopLen, len(h))
+		}
+		totalBytes += len(h) / 2
+		out = append(out, h)
+	}
+	if totalBytes > 64 {
+		return "", fmt.Errorf("custom path exceeds 64-byte MeshCore limit (%d bytes)", totalBytes)
+	}
+	return strings.Join(out, ","), nil
 }
 
 // HasRepeaterSecrets reports whether any configured repeater carries an inline password.
@@ -282,6 +330,15 @@ func (c Config) Validate() error {
 		}
 		if rc.CapacityMAh < 0 || rc.RetentionDays <= 0 {
 			return fmt.Errorf("repeaters[%d] capacity_mah must be >=0 and retention_days >0", i)
+		}
+		switch rc.PathMode {
+		case "direct", "flood", "radio":
+		case "custom":
+			if _, err := NormalizeRepeaterPath(rc.Path); err != nil {
+				return fmt.Errorf("repeaters[%d].path: %w", i, err)
+			}
+		default:
+			return fmt.Errorf("repeaters[%d].path_mode %q invalid (want direct, custom, flood, or radio)", i, rc.PathMode)
 		}
 	}
 	return nil

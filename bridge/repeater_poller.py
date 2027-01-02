@@ -2,12 +2,87 @@
 
 import asyncio
 import inspect
+import re
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
 
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_custom_path(raw: str) -> tuple[str, int, str]:
+    """Parse 1-, 2-, or 3-byte hex hop prefixes into (concat_hex, path_hash_mode, canonical_hops)."""
+    tokens = [tok.strip().lower() for tok in re.split(r"[\s,;>]+", (raw or "").strip()) if tok.strip()]
+    if not tokens:
+        raise ValueError("custom path requires at least one hex hop prefix")
+    hop_len = 0
+    total_bytes = 0
+    for tok in tokens:
+        if len(tok) not in (2, 4, 6) or not all(ch in "0123456789abcdef" for ch in tok):
+            raise ValueError(f"invalid hop prefix {tok!r}: expected 2, 4, or 6 hex characters")
+        if hop_len == 0:
+            hop_len = len(tok)
+        elif len(tok) != hop_len:
+            raise ValueError(f"inconsistent hop prefix widths ({hop_len} vs {len(tok)} hex chars)")
+        total_bytes += len(tok) // 2
+    if total_bytes > 64:
+        raise ValueError(f"custom path exceeds 64-byte MeshCore limit ({total_bytes} bytes)")
+    return "".join(tokens), (hop_len // 2) - 1, ",".join(tokens)
+
+
+async def _apply_repeater_path(
+    cmds: Any,
+    contact: Any,
+    path_mode: str,
+    raw_path: str,
+    repeater_id: str,
+    log_fn: Callable[[str], None],
+) -> tuple[str, str]:
+    """Enforce direct (0-hop), custom, flood, or untouched radio-cached RF path before polling."""
+    mode = (path_mode or "direct").strip().lower()
+    is_contact = isinstance(contact, dict)
+
+    if mode == "direct":
+        if is_contact and (contact.get("out_path_len") != 0 or str(contact.get("out_path") or "") != ""):
+            change_fn = getattr(cmds, "change_contact_path", None)
+            if callable(change_fn):
+                log_fn(f"repeater {repeater_id}: forcing direct 0-hop path (was out_path_len={contact.get('out_path_len')})")
+                await _maybe_await(change_fn(contact, "", path_hash_mode=0), timeout=5.0)
+        return "direct", ""
+
+    if mode == "custom":
+        hex_path, hash_mode, canonical = parse_custom_path(raw_path)
+        hop_count = len(hex_path) // (2 * (hash_mode + 1))
+        if is_contact and (
+            contact.get("out_path_len") != hop_count
+            or str(contact.get("out_path") or "").lower() != hex_path
+            or contact.get("out_path_hash_mode") != hash_mode
+        ):
+            change_fn = getattr(cmds, "change_contact_path", None)
+            if callable(change_fn):
+                log_fn(f"repeater {repeater_id}: applying custom path {canonical} (mode={hash_mode})")
+                await _maybe_await(change_fn(contact, hex_path, path_hash_mode=hash_mode), timeout=5.0)
+        return "custom", canonical
+
+    if mode == "flood":
+        if is_contact and contact.get("out_path_len") != -1:
+            reset_fn = getattr(cmds, "reset_path", None)
+            if callable(reset_fn):
+                log_fn(f"repeater {repeater_id}: setting flood routing path")
+                await _maybe_await(reset_fn(contact), timeout=5.0)
+        return "flood", ""
+
+    if is_contact:
+        opl = contact.get("out_path_len")
+        op = str(contact.get("out_path") or "").lower()
+        if opl == 0:
+            return "radio", ""
+        if opl == -1:
+            return "radio", "flood"
+        if isinstance(opl, int) and opl > 0 and op:
+            return "radio", op
+    return "radio", ""
 
 
 def extract_lpp_telemetry(lpp_list: Any) -> Dict[str, Any]:
@@ -78,6 +153,8 @@ async def poll_repeater_async(
     repeater_id = str(cmd.get("repeater_id", "")).strip()
     pubkey = str(cmd.get("pubkey", "")).strip().lower()
     password = str(cmd.get("password", ""))
+    path_mode = str(cmd.get("path_mode", "direct") or "direct").strip().lower()
+    raw_path = str(cmd.get("path", "") or "").strip()
     request_id = str(cmd.get("request_id", ""))
 
     event: Dict[str, Any] = {
@@ -100,23 +177,22 @@ async def poll_repeater_async(
             contact = await _ensure_contact(mc, pubkey)
             is_contact = isinstance(contact, dict)
             out_path_len = contact.get("out_path_len") if is_contact else None
-            log_fn(f"polling repeater {repeater_id} (contact_found={is_contact} out_path_len={out_path_len})")
+            out_path = str(contact.get("out_path") or "") if is_contact else ""
+            log_fn(
+                f"polling repeater {repeater_id} (contact_found={is_contact} path_mode={path_mode} out_path_len={out_path_len} out_path={out_path})"
+            )
 
             cmds = getattr(mc, "commands", None)
             if cmds is None:
                 raise RuntimeError("meshcore commands interface unavailable")
 
+            route_mode, route_path = await _apply_repeater_path(cmds, contact, path_mode, raw_path, repeater_id, log_fn)
+            event["route_mode"] = route_mode
+            if route_path:
+                event["route_path"] = route_path
+
             if password and pubkey not in logged_in_keys:
                 login_res = await _maybe_await(cmds.send_login_sync(contact, password, timeout=15), timeout=18.0)
-                if login_res is None and is_contact and isinstance(out_path_len, int) and out_path_len > 0:
-                    reset_fn = getattr(cmds, "reset_path", None)
-                    if callable(reset_fn):
-                        log_fn(f"repeater {repeater_id} login timed out on {out_path_len}-hop path; resetting path and retrying once")
-                        try:
-                            await _maybe_await(reset_fn(contact), timeout=5.0)
-                        except Exception as exc:
-                            log_fn(f"repeater {repeater_id} reset_path warning: {exc}")
-                        login_res = await _maybe_await(cmds.send_login_sync(contact, password, timeout=15), timeout=18.0)
                 if login_res is None:
                     logged_in_keys.discard(pubkey)
                     raise RuntimeError("repeater login failed or timed out")

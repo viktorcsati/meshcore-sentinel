@@ -43,6 +43,25 @@
     }
   }
 
+  function fmtRouteLabel(ov) {
+    if (!ov) return 'Direct (0 hops)';
+    const mode = (ov.path_mode || 'direct').toLowerCase();
+    if (mode === 'custom') return ov.path ? ('Custom (' + ov.path.replace(/,/g, '>') + ')') : 'Custom';
+    if (mode === 'flood') return 'Flood';
+    if (mode === 'radio') return 'Radio cached';
+    return 'Direct (0 hops)';
+  }
+
+  function syncPathFieldVisibility() {
+    const modeEl = el('rep-cfg-path-mode');
+    const rowEl = el('rep-cfg-path-row');
+    const pathEl = el('rep-cfg-path');
+    if (!modeEl || !rowEl || !pathEl) return;
+    const isCustom = modeEl.value === 'custom';
+    rowEl.classList.toggle('hidden', !isCustom);
+    pathEl.disabled = !isCustom;
+  }
+
   function setFeedback(msg, kind) {
     const fb = el('rep-feedback');
     if (!fb) return;
@@ -134,11 +153,12 @@
       el('rep-kpi-temp-sub').textContent = 'No temperature reading yet';
     }
 
+    const routeLabel = fmtRouteLabel(ov);
     if (lat && lat.ok) {
       el('rep-kpi-rf').textContent = `SNR ${Number(lat.last_snr || 0).toFixed(1)} dB · ${lat.last_rssi || 0} dBm`;
-      el('rep-kpi-rf-sub').textContent = `Uptime ${fmtUptime(lat.uptime_sec)} · Noise ${lat.noise_floor || 0} dBm · ${fc.sample_count || 0} pts`;
+      el('rep-kpi-rf-sub').textContent = `Path: ${routeLabel} · Uptime ${fmtUptime(lat.uptime_sec)} · ${fc.sample_count || 0} pts`;
     } else {
-      el('rep-kpi-rf').textContent = '—';
+      el('rep-kpi-rf').textContent = routeLabel;
       el('rep-kpi-rf-sub').textContent = 'Awaiting successful RF reply';
     }
   }
@@ -318,10 +338,13 @@
       el('rep-cfg-password').value = '';
       el('rep-cfg-enabled').checked = true;
       el('rep-cfg-interval').value = 3600;
+      el('rep-cfg-path-mode').value = 'direct';
+      el('rep-cfg-path').value = '';
       el('rep-cfg-cap').value = 3200;
       el('rep-cfg-empty').value = 3300;
       el('rep-cfg-full').value = 4190;
       el('rep-cfg-ret').value = 365;
+      syncPathFieldVisibility();
       return;
     }
     el('rep-form-title').textContent = 'Repeater Settings: ' + (ov.name || ov.id);
@@ -333,10 +356,13 @@
     el('rep-cfg-password').placeholder = ov.has_password ? 'Stored securely (leave blank to keep)' : 'Enter repeater admin password';
     el('rep-cfg-enabled').checked = !!ov.enabled;
     el('rep-cfg-interval').value = ov.poll_interval_sec || 3600;
+    el('rep-cfg-path-mode').value = ov.path_mode || 'direct';
+    el('rep-cfg-path').value = ov.path || '';
     el('rep-cfg-cap').value = ov.capacity_mah || 3200;
     el('rep-cfg-empty').value = ov.empty_mv || 3300;
     el('rep-cfg-full').value = ov.full_mv || 4190;
     el('rep-cfg-ret').value = ov.retention_days || 365;
+    syncPathFieldVisibility();
   }
 
   async function loadSelectedHistory() {
@@ -419,9 +445,11 @@
   el('rep-settings-toggle').addEventListener('click', () => toggleSettings(!repState.settingsOpen || repState.isNew, false));
   el('rep-new-btn').addEventListener('click', () => toggleSettings(true, true));
   el('rep-cancel-btn').addEventListener('click', () => toggleSettings(false, false));
+  el('rep-cfg-path-mode').addEventListener('change', syncPathFieldVisibility);
 
   el('rep-save-btn').addEventListener('click', async () => {
     const fb = el('rep-cfg-feedback');
+    const pathMode = el('rep-cfg-path-mode').value || 'direct';
     const payload = {
       id: el('rep-cfg-id').value.trim(),
       name: el('rep-cfg-name').value.trim(),
@@ -429,6 +457,8 @@
       password: el('rep-cfg-password').value,
       enabled: el('rep-cfg-enabled').checked,
       poll_interval_sec: parseInt(el('rep-cfg-interval').value || '3600', 10),
+      path_mode: pathMode,
+      path: pathMode === 'custom' ? el('rep-cfg-path').value.trim() : '',
       capacity_mah: parseInt(el('rep-cfg-cap').value || '3200', 10),
       empty_mv: parseInt(el('rep-cfg-empty').value || '3300', 10),
       full_mv: parseInt(el('rep-cfg-full').value || '4190', 10),

@@ -93,6 +93,37 @@ func TestRepeaterConfigValidationAndSecretPermissions(t *testing.T) {
 	if rc.PollIntervalSec != 3600 || rc.CapacityMAh != 3200 || rc.EmptyMV != 3300 || rc.FullMV != 4190 || rc.RetentionDays != 365 {
 		t.Fatalf("unexpected repeater defaults: %+v", rc)
 	}
+	if rc.PathMode != "direct" || rc.Path != "" {
+		t.Fatalf("expected default path_mode=direct and empty path, got mode=%q path=%q", rc.PathMode, rc.Path)
+	}
+
+	// Custom hop widths (1B, 2B, 3B) normalize cleanly.
+	customCfg := Default()
+	customCfg.Repeaters = []RepeaterConfig{
+		{ID: "r-1b", PubKey: "11447e5798dd", PathMode: "custom", Path: "AB, CD"},
+		{ID: "r-2b", PubKey: "11447e5798dd", PathMode: "custom", Path: "598B > e737"},
+		{ID: "r-3b", PubKey: "11447e5798dd", PathMode: "custom", Path: "11447E"},
+	}
+	customCfg.ApplyRepeaterDefaults()
+	if err := customCfg.Validate(); err != nil {
+		t.Fatalf("expected valid custom hop widths to pass: %v", err)
+	}
+	if customCfg.Repeaters[0].Path != "ab,cd" || customCfg.Repeaters[1].Path != "598b,e737" || customCfg.Repeaters[2].Path != "11447e" {
+		t.Fatalf("unexpected normalized paths: %+v", customCfg.Repeaters)
+	}
+
+	for _, tc := range []RepeaterConfig{
+		{ID: "bad-mode", PubKey: "11447e5798dd", PathMode: "bogus"},
+		{ID: "empty-custom", PubKey: "11447e5798dd", PathMode: "custom", Path: ""},
+		{ID: "mixed-width", PubKey: "11447e5798dd", PathMode: "custom", Path: "ab,598b"},
+		{ID: "non-hex", PubKey: "11447e5798dd", PathMode: "custom", Path: "zzzz"},
+	} {
+		chk := Default()
+		chk.Repeaters = []RepeaterConfig{tc}
+		if err := chk.Validate(); err == nil {
+			t.Fatalf("expected %s to fail validation", tc.ID)
+		}
+	}
 
 	bad := Default()
 	bad.Repeaters = []RepeaterConfig{{ID: "r1", PubKey: "not-hex!", PollIntervalSec: 3600, EmptyMV: 3300, FullMV: 4190, RetentionDays: 30}}

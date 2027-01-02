@@ -57,8 +57,8 @@ func TestRunnerRepeaterPollAndTelemetryIngestion(t *testing.T) {
 	if len(cmds) != 1 || cmds[0].Cmd != protocol.CmdPollRepeater || cmds[0].RepeaterID != "hu-bu-xiv-furedi" {
 		t.Fatalf("expected 1 poll_repeater command, got %+v", cmds)
 	}
-	if cmds[0].Password != "super-secret-pass" {
-		t.Fatal("expected resolved password in bridge command")
+	if cmds[0].Password != "super-secret-pass" || cmds[0].PathMode != "direct" || cmds[0].Path != "" {
+		t.Fatalf("expected resolved password and default direct path in bridge command, got mode=%q path=%q", cmds[0].PathMode, cmds[0].Path)
 	}
 
 	// Second call within 1h interval must NOT send another poll.
@@ -103,12 +103,14 @@ func TestRunnerRepeaterPollAndTelemetryIngestion(t *testing.T) {
 		PubKey:          cfg.Repeaters[0].PubKey,
 		Enabled:         true,
 		PollIntervalSec: 1800,
+		PathMode:        "custom",
+		Path:            "598b, e737",
 		CapacityMAh:     3200,
 		EmptyMV:         3300,
 		FullMV:          4190,
 		RetentionDays:   365,
 	})
-	if err != nil || !updated.HasPassword || updated.PollIntervalSec != 1800 || updated.Name != "Furedi Roof" {
+	if err != nil || !updated.HasPassword || updated.PollIntervalSec != 1800 || updated.Name != "Furedi Roof" || updated.PathMode != "custom" || updated.Path != "598b,e737" {
 		t.Fatalf("UpsertRepeater unexpected result: %+v err=%v", updated, err)
 	}
 
