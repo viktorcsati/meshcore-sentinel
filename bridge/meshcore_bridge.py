@@ -10,6 +10,7 @@ import asyncio
 import inspect
 import json
 import sys
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -95,6 +96,21 @@ def _normalize_node_payload(info: Any, pk_hint: str = "") -> Optional[Dict[str, 
         "lon": float(info.get("adv_lon", info.get("lon", 0.0)) or 0.0),
         "node_type": int(info.get("type", info.get("node_type", 0)) or 0),
     }
+
+
+async def _sync_radio_time_async(mc: Any) -> None:
+    """Sync companion radio RTC clock to host UTC Unix time so repeater replay checks pass."""
+    set_time = getattr(getattr(mc, "commands", None), "set_time", None)
+    if not callable(set_time):
+        return
+    now_ts = int(time.time())
+    try:
+        res = set_time(now_ts)
+        if inspect.isawaitable(res):
+            await asyncio.wait_for(res, timeout=5.0)
+        _log(f"synced radio clock to {now_ts}")
+    except Exception as exc:
+        _log(f"Failed to sync radio clock: {exc}")
 
 
 async def _fetch_contacts_async(mc: Any) -> List[Dict[str, Any]]:
@@ -366,6 +382,7 @@ async def _run_bridge(args: argparse.Namespace) -> int:
     if contacts:
         _log(f"synced {len(contacts)} contacts")
         _emit({"type": "nodes_sync", "ts": _utc_now(), "nodes": contacts})
+    await _sync_radio_time_async(mc)
 
     disconnected_ev = asyncio.Event()
 

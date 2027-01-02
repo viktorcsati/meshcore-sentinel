@@ -395,5 +395,81 @@ class TestDiscoverChannels(unittest.TestCase):
 
         asyncio.run(run_test())
 
+    def test_sync_radio_time_async_handles_ok_and_errors(self):
+        class OkMC:
+            def __init__(self):
+                self.ts = None
+                self.commands = self
+
+            async def set_time(self, val):
+                self.ts = val
+                return {"ok": True}
+
+        class FailMC:
+            class Commands:
+                async def set_time(self, val):
+                    raise RuntimeError("serial busy")
+            commands = Commands()
+
+        ok_mc = OkMC()
+        asyncio.run(bridge._sync_radio_time_async(ok_mc))
+        self.assertIsNotNone(ok_mc.ts)
+        self.assertGreater(ok_mc.ts, 1700000000)
+
+        # Missing or failing set_time must not raise.
+        asyncio.run(bridge._sync_radio_time_async(FailMC()))
+        asyncio.run(bridge._sync_radio_time_async(object()))
+
+    def test_repeater_poll_resets_stale_multihop_path_and_retries_once(self):
+        import repeater_poller as poller
+
+        cmd = bridge.parse_outbound_command(json.dumps({
+            "cmd": "poll_repeater",
+            "repeater_id": "furedi",
+            "pubkey": "11447E5798DD9778",
+            "password": "secret",
+            "request_id": "req-path",
+        }))
+
+        class StalePathMC:
+            def __init__(self):
+                self.logins = 0
+                self.resets = 0
+                self.commands = self
+
+            def get_contact_by_key_prefix(self, prefix):
+                return {"public_key": "11447e5798dd9778", "out_path_len": 2}
+
+            async def reset_path(self, contact):
+                self.resets += 1
+                contact["out_path_len"] = -1
+                return {"ok": True}
+
+            async def send_login_sync(self, contact, pwd, timeout=15):
+                self.logins += 1
+                if self.logins == 1:
+                    return None
+                return {"permissions": 1}
+
+            async def req_status_sync(self, contact, timeout=15):
+                return {"bat": 3910, "uptime": 600}
+
+            async def req_telemetry_sync(self, contact, timeout=15):
+                return [{"channel": 1, "type": "temperature", "value": 8.4}]
+
+        async def run_test():
+            mc = StalePathMC()
+            emitted = []
+            logs = []
+            await poller.poll_repeater_async(mc, cmd, set(), asyncio.Lock(), emitted.append, logs.append)
+            self.assertEqual(mc.resets, 1)
+            self.assertEqual(mc.logins, 2)
+            self.assertTrue(emitted[0]["ok"])
+            self.assertEqual(emitted[0]["battery_mv"], 3910)
+            self.assertTrue(any("out_path_len=2" in msg for msg in logs))
+            self.assertFalse(any("secret" in msg for msg in logs))
+
+        asyncio.run(run_test())
+
 if __name__ == "__main__":
     unittest.main()

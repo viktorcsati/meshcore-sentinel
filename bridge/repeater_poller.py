@@ -98,12 +98,25 @@ async def poll_repeater_async(
     async with poll_lock:
         try:
             contact = await _ensure_contact(mc, pubkey)
+            is_contact = isinstance(contact, dict)
+            out_path_len = contact.get("out_path_len") if is_contact else None
+            log_fn(f"polling repeater {repeater_id} (contact_found={is_contact} out_path_len={out_path_len})")
+
             cmds = getattr(mc, "commands", None)
             if cmds is None:
                 raise RuntimeError("meshcore commands interface unavailable")
 
             if password and pubkey not in logged_in_keys:
                 login_res = await _maybe_await(cmds.send_login_sync(contact, password, timeout=15), timeout=18.0)
+                if login_res is None and is_contact and isinstance(out_path_len, int) and out_path_len > 0:
+                    reset_fn = getattr(cmds, "reset_path", None)
+                    if callable(reset_fn):
+                        log_fn(f"repeater {repeater_id} login timed out on {out_path_len}-hop path; resetting path and retrying once")
+                        try:
+                            await _maybe_await(reset_fn(contact), timeout=5.0)
+                        except Exception as exc:
+                            log_fn(f"repeater {repeater_id} reset_path warning: {exc}")
+                        login_res = await _maybe_await(cmds.send_login_sync(contact, password, timeout=15), timeout=18.0)
                 if login_res is None:
                     logged_in_keys.discard(pubkey)
                     raise RuntimeError("repeater login failed or timed out")
