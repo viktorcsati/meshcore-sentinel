@@ -1,7 +1,10 @@
 (function () {
+  const INTERVAL_PRESETS = [300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400];
+
   const repState = {
     list: [],
     selectedId: '',
+    selectedOverview: null,
     hours: 24,
     history: [],
     settingsOpen: false,
@@ -32,6 +35,60 @@
     const d = new Date(iso);
     if (isNaN(d.getTime())) return iso;
     return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+
+  function fmtInterval(sec) {
+    const s = Math.max(60, Number(sec) || 3600);
+    if (s < 3600) return Math.round(s / 60) + 'm';
+    if (s % 3600 === 0) return (s / 3600) + 'h';
+    return Math.floor(s / 3600) + 'h ' + Math.round((s % 3600) / 60) + 'm';
+  }
+
+  function fmtNextTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    const now = new Date();
+    if (d.toDateString() === now.toDateString()) {
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+    return fmtShortTime(iso);
+  }
+
+  function fmtCountdown(ms) {
+    if (ms <= 0) return 'due now';
+    if (ms < 60000) return 'in ' + Math.max(1, Math.ceil(ms / 1000)) + 's';
+    if (ms < 3600000) return 'in ' + Math.floor(ms / 60000) + 'm';
+    return 'in ' + Math.floor(ms / 3600000) + 'h ' + Math.floor((ms % 3600000) / 60000) + 'm';
+  }
+
+  function renderPollSchedule(ov) {
+    const lastEl = el('rep-last-poll');
+    const nextEl = el('rep-next-poll');
+    if (!lastEl || !nextEl) return;
+    if (!ov) {
+      lastEl.textContent = 'Last poll: —';
+      nextEl.textContent = 'Next poll: —';
+      return;
+    }
+    lastEl.textContent = 'Last poll: ' + (ov.last_poll_at ? fmtShortTime(ov.last_poll_at) : '—');
+    const every = 'Every ' + fmtInterval(ov.poll_interval_sec || 3600);
+    if (!ov.enabled) {
+      nextEl.textContent = 'Next poll: Paused · ' + every;
+      return;
+    }
+    if (ov.next_poll_at) {
+      const diffMs = new Date(ov.next_poll_at).getTime() - Date.now();
+      if (!isFinite(diffMs)) {
+        nextEl.textContent = 'Next poll: Pending · ' + every;
+      } else if (diffMs <= 0) {
+        nextEl.textContent = 'Next poll: Due now · ' + every;
+      } else {
+        nextEl.textContent = 'Next poll: ' + fmtNextTime(ov.next_poll_at) + ' (' + fmtCountdown(diffMs) + ') · ' + every;
+      }
+      return;
+    }
+    nextEl.textContent = 'Next poll: Pending · ' + every;
   }
 
   function statusPillInfo(status) {
@@ -72,6 +129,16 @@
     pwdEl.disabled = !isPwd;
   }
 
+  function syncIntervalFieldVisibility() {
+    const presetEl = el('rep-cfg-interval-preset');
+    const rowEl = el('rep-cfg-interval-custom-row');
+    const minEl = el('rep-cfg-interval-min');
+    if (!presetEl || !rowEl || !minEl) return;
+    const isCustom = presetEl.value === 'custom';
+    rowEl.classList.toggle('hidden', !isCustom);
+    minEl.disabled = !isCustom;
+  }
+
   function setFeedback(msg, kind) {
     const fb = el('rep-feedback');
     if (!fb) return;
@@ -103,6 +170,8 @@
   }
 
   function renderKPIs(ov) {
+    repState.selectedOverview = ov || null;
+    renderPollSchedule(ov);
     if (!ov) {
       el('rep-kpi-volt').textContent = '—';
       el('rep-kpi-volt-sub').textContent = 'Add a repeater via + Add to begin monitoring.';
@@ -122,7 +191,6 @@
     pillEl.textContent = pill.label;
 
     el('rep-freeze-pill').classList.toggle('hidden', !fc.freezing_charge_risk);
-    el('rep-last-poll').textContent = 'Last poll: ' + (ov.last_poll_at ? fmtShortTime(ov.last_poll_at) : '—');
     if (ov.last_error) {
       setFeedback('Last poll warning: ' + ov.last_error, 'err');
     }
@@ -348,7 +416,8 @@
       el('rep-cfg-auth-mode').value = 'acl';
       el('rep-cfg-password').value = '';
       el('rep-cfg-enabled').checked = true;
-      el('rep-cfg-interval').value = 3600;
+      el('rep-cfg-interval-preset').value = '3600';
+      el('rep-cfg-interval-min').value = 60;
       el('rep-cfg-path-mode').value = 'direct';
       el('rep-cfg-path').value = '';
       el('rep-cfg-cap').value = 3200;
@@ -356,6 +425,7 @@
       el('rep-cfg-full').value = 4190;
       el('rep-cfg-ret').value = 365;
       syncAuthFieldVisibility();
+      syncIntervalFieldVisibility();
       syncPathFieldVisibility();
       return;
     }
@@ -368,7 +438,14 @@
     el('rep-cfg-password').value = '';
     el('rep-cfg-password').placeholder = ov.has_password ? 'Stored securely (leave blank to keep)' : 'Enter repeater admin password';
     el('rep-cfg-enabled').checked = !!ov.enabled;
-    el('rep-cfg-interval').value = ov.poll_interval_sec || 3600;
+    const intervalSec = ov.poll_interval_sec || 3600;
+    if (INTERVAL_PRESETS.includes(intervalSec)) {
+      el('rep-cfg-interval-preset').value = String(intervalSec);
+      el('rep-cfg-interval-min').value = Math.max(5, Math.round(intervalSec / 60));
+    } else {
+      el('rep-cfg-interval-preset').value = 'custom';
+      el('rep-cfg-interval-min').value = Math.max(5, Math.round(intervalSec / 60));
+    }
     el('rep-cfg-path-mode').value = ov.path_mode || 'direct';
     el('rep-cfg-path').value = ov.path || '';
     el('rep-cfg-cap').value = ov.capacity_mah || 3200;
@@ -376,6 +453,7 @@
     el('rep-cfg-full').value = ov.full_mv || 4190;
     el('rep-cfg-ret').value = ov.retention_days || 365;
     syncAuthFieldVisibility();
+    syncIntervalFieldVisibility();
     syncPathFieldVisibility();
   }
 
@@ -460,12 +538,22 @@
   el('rep-new-btn').addEventListener('click', () => toggleSettings(true, true));
   el('rep-cancel-btn').addEventListener('click', () => toggleSettings(false, false));
   el('rep-cfg-auth-mode').addEventListener('change', syncAuthFieldVisibility);
+  el('rep-cfg-interval-preset').addEventListener('change', syncIntervalFieldVisibility);
   el('rep-cfg-path-mode').addEventListener('change', syncPathFieldVisibility);
 
   el('rep-save-btn').addEventListener('click', async () => {
     const fb = el('rep-cfg-feedback');
     const authMode = el('rep-cfg-auth-mode').value || 'acl';
     const pathMode = el('rep-cfg-path-mode').value || 'direct';
+    const presetVal = el('rep-cfg-interval-preset').value;
+    const pollIntervalSec = presetVal === 'custom'
+      ? Math.round(parseFloat(el('rep-cfg-interval-min').value || '60') * 60)
+      : parseInt(presetVal || '3600', 10);
+    if (!isFinite(pollIntervalSec) || pollIntervalSec < 300) {
+      fb.textContent = 'Poll interval must be at least 5 minutes (300s).';
+      fb.className = 'msg-status err';
+      return;
+    }
     const payload = {
       id: el('rep-cfg-id').value.trim(),
       name: el('rep-cfg-name').value.trim(),
@@ -473,7 +561,7 @@
       auth_mode: authMode,
       password: authMode === 'password' ? el('rep-cfg-password').value : '',
       enabled: el('rep-cfg-enabled').checked,
-      poll_interval_sec: parseInt(el('rep-cfg-interval').value || '3600', 10),
+      poll_interval_sec: pollIntervalSec,
       path_mode: pathMode,
       path: pathMode === 'custom' ? el('rep-cfg-path').value.trim() : '',
       capacity_mah: parseInt(el('rep-cfg-cap').value || '3200', 10),
@@ -516,4 +604,10 @@
       await window.loadRepeatersTab();
     }
   });
+
+  setInterval(() => {
+    if (repState.selectedOverview) {
+      renderPollSchedule(repState.selectedOverview);
+    }
+  }, 15000);
 })();

@@ -213,6 +213,49 @@ func (r *Runner) handleRepeaterTelemetry(ev protocol.InboundEvent) {
 	r.recordEvent(rec)
 }
 
+func buildRepeaterOverview(rc config.RepeaterConfig, latest *repeater.Sample, samples []repeater.Sample, lastPoll, now time.Time) repeater.Overview {
+	fc := repeater.ComputeForecast(samples, rc.EmptyMV, rc.FullMV, rc.CapacityMAh, now)
+	ov := repeater.Overview{
+		ID:              rc.ID,
+		Name:            rc.Name,
+		PubKey:          rc.PubKey,
+		AuthMode:        rc.AuthMode,
+		HasPassword:     strings.TrimSpace(rc.Password) != "" || strings.TrimSpace(rc.PasswordEnv) != "",
+		Enabled:         rc.Enabled,
+		PollIntervalSec: rc.PollIntervalSec,
+		PathMode:        rc.PathMode,
+		Path:            rc.Path,
+		CapacityMAh:     rc.CapacityMAh,
+		EmptyMV:         rc.EmptyMV,
+		FullMV:          rc.FullMV,
+		RetentionDays:   rc.RetentionDays,
+		Latest:          latest,
+		Forecast:        fc,
+	}
+	effectiveLast := lastPoll
+	if effectiveLast.IsZero() && latest != nil {
+		if ts, err := time.Parse(time.RFC3339, latest.Timestamp); err == nil {
+			effectiveLast = ts
+		}
+	}
+	if !effectiveLast.IsZero() {
+		ov.LastPollAt = effectiveLast.UTC().Format(time.RFC3339)
+		if rc.Enabled {
+			interval := time.Duration(rc.PollIntervalSec) * time.Second
+			if interval <= 0 {
+				interval = time.Hour
+			}
+			ov.NextPollAt = effectiveLast.Add(interval).UTC().Format(time.RFC3339)
+		}
+	} else if latest != nil {
+		ov.LastPollAt = latest.Timestamp
+	}
+	if latest != nil && !latest.OK && latest.Error != "" {
+		ov.LastError = latest.Error
+	}
+	return ov
+}
+
 // RepeatersOverview returns masked configs, latest samples, and computed solar forecasts for all configured repeaters.
 func (r *Runner) RepeatersOverview() []repeater.Overview {
 	r.mu.RLock()
@@ -232,33 +275,7 @@ func (r *Runner) RepeatersOverview() []repeater.Overview {
 			samples = r.repeaterStore.Query(rc.ID, now.Add(-14*24*time.Hour), 0)
 			latest = r.repeaterStore.Latest(rc.ID)
 		}
-		fc := repeater.ComputeForecast(samples, rc.EmptyMV, rc.FullMV, rc.CapacityMAh, now)
-		ov := repeater.Overview{
-			ID:              rc.ID,
-			Name:            rc.Name,
-			PubKey:          rc.PubKey,
-			AuthMode:        rc.AuthMode,
-			HasPassword:     strings.TrimSpace(rc.Password) != "" || strings.TrimSpace(rc.PasswordEnv) != "",
-			Enabled:         rc.Enabled,
-			PollIntervalSec: rc.PollIntervalSec,
-			PathMode:        rc.PathMode,
-			Path:            rc.Path,
-			CapacityMAh:     rc.CapacityMAh,
-			EmptyMV:         rc.EmptyMV,
-			FullMV:          rc.FullMV,
-			RetentionDays:   rc.RetentionDays,
-			Latest:          latest,
-			Forecast:        fc,
-		}
-		if lp := lastPollCopy[rc.ID]; !lp.IsZero() {
-			ov.LastPollAt = lp.UTC().Format(time.RFC3339)
-		} else if latest != nil {
-			ov.LastPollAt = latest.Timestamp
-		}
-		if latest != nil && !latest.OK && latest.Error != "" {
-			ov.LastError = latest.Error
-		}
-		out = append(out, ov)
+		out = append(out, buildRepeaterOverview(rc, latest, samples, lastPollCopy[rc.ID], now))
 	}
 	return out
 }
@@ -275,6 +292,10 @@ func (r *Runner) RepeaterHistory(id string, hours int) (repeater.Overview, []rep
 	if hours > 24*365 {
 		hours = 24 * 365
 	}
+	r.mu.RLock()
+	lastPoll := r.repeaterLastPoll[rc.ID]
+	r.mu.RUnlock()
+
 	now := r.now().UTC()
 	since := now.Add(-time.Duration(hours) * time.Hour)
 	var hist, modelSamples []repeater.Sample
@@ -287,30 +308,7 @@ func (r *Runner) RepeaterHistory(id string, hours int) (repeater.Overview, []rep
 	if hist == nil {
 		hist = []repeater.Sample{}
 	}
-	fc := repeater.ComputeForecast(modelSamples, rc.EmptyMV, rc.FullMV, rc.CapacityMAh, now)
-	ov := repeater.Overview{
-		ID:              rc.ID,
-		Name:            rc.Name,
-		PubKey:          rc.PubKey,
-		AuthMode:        rc.AuthMode,
-		HasPassword:     strings.TrimSpace(rc.Password) != "" || strings.TrimSpace(rc.PasswordEnv) != "",
-		Enabled:         rc.Enabled,
-		PollIntervalSec: rc.PollIntervalSec,
-		PathMode:        rc.PathMode,
-		Path:            rc.Path,
-		CapacityMAh:     rc.CapacityMAh,
-		EmptyMV:         rc.EmptyMV,
-		FullMV:          rc.FullMV,
-		RetentionDays:   rc.RetentionDays,
-		Latest:          latest,
-		Forecast:        fc,
-	}
-	if latest != nil {
-		ov.LastPollAt = latest.Timestamp
-		if !latest.OK {
-			ov.LastError = latest.Error
-		}
-	}
+	ov := buildRepeaterOverview(rc, latest, modelSamples, lastPoll, now)
 	return ov, hist, nil
 }
 

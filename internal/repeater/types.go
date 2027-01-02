@@ -72,5 +72,6 @@ type Overview struct {
 	Latest          *Sample  `json:"latest,omitempty"`
 	Forecast        Forecast `json:"forecast"`
 	LastPollAt      string   `json:"last_poll_at,omitempty"`
+	NextPollAt      string   `json:"next_poll_at,omitempty"`
 	LastError       string   `json:"last_error,omitempty"`
 }

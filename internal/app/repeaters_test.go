@@ -92,6 +92,10 @@ func TestRunnerRepeaterPollAndTelemetryIngestion(t *testing.T) {
 	if len(ovs) != 1 || !ovs[0].HasPassword || ovs[0].Latest == nil || ovs[0].Latest.BatteryMV != 3910 {
 		t.Fatalf("unexpected RepeatersOverview: %+v", ovs)
 	}
+	wantNext1h := now.Add(time.Hour).UTC().Format(time.RFC3339)
+	if ovs[0].LastPollAt != now.UTC().Format(time.RFC3339) || ovs[0].NextPollAt != wantNext1h {
+		t.Fatalf("expected LastPollAt=%s NextPollAt=%s, got last=%s next=%s", now.UTC().Format(time.RFC3339), wantNext1h, ovs[0].LastPollAt, ovs[0].NextPollAt)
+	}
 	if ovs[0].Forecast.TempCurrentC == nil || *ovs[0].Forecast.TempCurrentC != 7.8 {
 		t.Fatalf("expected TempCurrentC=7.8, got %+v", ovs[0].Forecast.TempCurrentC)
 	}
@@ -112,6 +116,32 @@ func TestRunnerRepeaterPollAndTelemetryIngestion(t *testing.T) {
 	})
 	if err != nil || !updated.HasPassword || updated.PollIntervalSec != 1800 || updated.Name != "Furedi Roof" || updated.PathMode != "custom" || updated.Path != "598b,e737" {
 		t.Fatalf("UpsertRepeater unexpected result: %+v err=%v", updated, err)
+	}
+	wantNext30m := now.Add(30 * time.Minute).UTC().Format(time.RFC3339)
+	if updated.NextPollAt != wantNext30m {
+		t.Fatalf("expected updated NextPollAt=%s, got %s", wantNext30m, updated.NextPollAt)
+	}
+	histOv, _, err := runner.RepeaterHistory("hu-bu-xiv-furedi", 24)
+	if err != nil || histOv.LastPollAt != updated.LastPollAt || histOv.NextPollAt != wantNext30m {
+		t.Fatalf("expected RepeaterHistory to match poll schedule (%s / %s), got (%s / %s) err=%v", updated.LastPollAt, wantNext30m, histOv.LastPollAt, histOv.NextPollAt, err)
+	}
+
+	// Disabled repeater clears NextPollAt.
+	disabledOv, err := runner.UpsertRepeater(config.RepeaterConfig{
+		ID:              "hu-bu-xiv-furedi",
+		Name:            "Furedi Roof",
+		PubKey:          cfg.Repeaters[0].PubKey,
+		Enabled:         false,
+		PollIntervalSec: 1800,
+		PathMode:        "custom",
+		Path:            "598b, e737",
+		CapacityMAh:     3200,
+		EmptyMV:         3300,
+		FullMV:          4190,
+		RetentionDays:   365,
+	})
+	if err != nil || disabledOv.NextPollAt != "" {
+		t.Fatalf("expected disabled repeater NextPollAt to be empty, got %q err=%v", disabledOv.NextPollAt, err)
 	}
 
 	// DryRun blocks polling even if enabled.

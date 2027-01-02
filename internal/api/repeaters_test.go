@@ -55,13 +55,16 @@ func TestRepeaterEndpointsAndStaticAsset(t *testing.T) {
 	stub := &stubRepeaterProvider{
 		overviews: []repeater.Overview{
 			{
-				ID:          "hu-bu-xiv-furedi",
-				Name:        "HU-BU-XIV-Furedi",
-				PubKey:      "11447e5798dd9778344468bb2119300338a8a48a9a331eeaae7cff0f1d57d165",
-				HasPassword: true,
-				Enabled:     true,
-				Latest:      &repeater.Sample{Timestamp: "2027-01-02T12:00:00Z", RepeaterID: "hu-bu-xiv-furedi", OK: true, BatteryMV: 3910, SoCPct: 71.2, TempC: &tempC},
-				Forecast:    repeater.Forecast{Status: "surplus", Summary: "Solar sufficient (+1.2%/day net)"},
+				ID:              "hu-bu-xiv-furedi",
+				Name:            "HU-BU-XIV-Furedi",
+				PubKey:          "11447e5798dd9778344468bb2119300338a8a48a9a331eeaae7cff0f1d57d165",
+				HasPassword:     true,
+				Enabled:         true,
+				PollIntervalSec: 3600,
+				LastPollAt:      "2027-01-02T12:00:00Z",
+				NextPollAt:      "2027-01-02T13:00:00Z",
+				Latest:          &repeater.Sample{Timestamp: "2027-01-02T12:00:00Z", RepeaterID: "hu-bu-xiv-furedi", OK: true, BatteryMV: 3910, SoCPct: 71.2, TempC: &tempC},
+				Forecast:        repeater.Forecast{Status: "surplus", Summary: "Solar sufficient (+1.2%/day net)"},
 			},
 		},
 		samples: []repeater.Sample{
@@ -76,7 +79,7 @@ func TestRepeaterEndpointsAndStaticAsset(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer tok123")
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "hu-bu-xiv-furedi") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "hu-bu-xiv-furedi") || !strings.Contains(rec.Body.String(), `"next_poll_at":"2027-01-02T13:00:00Z"`) || !strings.Contains(rec.Body.String(), `"poll_interval_sec":3600`) {
 		t.Fatalf("GET /api/repeaters failed: %d %s", rec.Code, rec.Body.String())
 	}
 
@@ -124,7 +127,7 @@ func TestRepeaterEndpointsAndStaticAsset(t *testing.T) {
 	}
 	recIndex := httptest.NewRecorder()
 	mux.ServeHTTP(recIndex, httptest.NewRequest(http.MethodGet, "/", nil))
-	if recIndex.Code != http.StatusOK || !strings.Contains(recIndex.Body.String(), `data-tab="repeaters"`) || !strings.Contains(recIndex.Body.String(), `id="rep-cfg-path-mode"`) || !strings.Contains(recIndex.Body.String(), `id="rep-cfg-auth-mode"`) {
-		t.Fatalf("expected Repeaters tab, auth selector, and path selector in index.html, got %d", recIndex.Code)
+	if recIndex.Code != http.StatusOK || !strings.Contains(recIndex.Body.String(), `data-tab="repeaters"`) || !strings.Contains(recIndex.Body.String(), `id="rep-next-poll"`) || !strings.Contains(recIndex.Body.String(), `id="rep-cfg-interval-preset"`) || !strings.Contains(recIndex.Body.String(), `id="rep-cfg-interval-min"`) || !strings.Contains(recIndex.Body.String(), `id="rep-cfg-path-mode"`) || !strings.Contains(recIndex.Body.String(), `id="rep-cfg-auth-mode"`) {
+		t.Fatalf("expected Repeaters tab, next poll badge, interval selector, auth selector, and path selector in index.html, got %d", recIndex.Code)
 	}
 }
